@@ -1,0 +1,184 @@
+// Data model of the whole application state. Everything the user records lives
+// in one serialisable object so it can be exported, synced and merged by id
+
+export type Jour = string; // ISO date YYYY-MM-DD, local time
+
+export type Domaine = "corps" | "foyer" | "esprit" | "forge";
+
+export type Mode = "normal" | "voyage" | "famille" | "rush" | "malade" | "trek";
+
+export type Difficulte = "faible" | "moderee" | "intense";
+
+export type Activite =
+    | "natation" | "salle" | "marche" | "randonnee" | "escalade" | "trajet" | "autre";
+
+
+export type TacheJour = "menage" | "admin" | "projet";
+
+export type NiveauRepas = "oui" | "plutot" | "non";
+
+
+export type Ecran = "webnovel" | "jeu";
+
+
+// Fields shared by every journal line. xp, or (gold in euro cents) and screen
+// minutes are frozen at creation so later rule tweaks never rewrite the past
+interface Base
+{
+    id: string;
+    date: Jour;
+    heure: string;
+    xp: number;
+    or: number;
+    gainEcran: number;
+    domaine: Domaine;
+    note?: string; 
+}
+
+export type Entree = Base & (
+    | { type: "pesee" }
+    | { type: "sport"; activite: Activite; minutes: number; difficulte: Difficulte }
+    | { type: "tache"; quoi: TacheJour; minutes: number }
+    | { type: "repas"; niveau: NiveauRepas }
+    | { type: "plaisir"; plaisir: string; cout: number }
+    | { type: "joker" }
+    | { type: "pomodoro" }
+    | { type: "ponctuel" }
+    | { type: "cafe"; sorte: "expresso" | "cappuccino" }
+    | { type: "ecran"; quoi: Ecran; minutes: number }
+    | { type: "yeux" }
+    | { type: "dehors"; minutes: number }
+    | { type: "etape"; projet: string; etape: string }
+    | { type: "projet_clos"; projet: string }
+    | { type: "defi"; saga: number; defi: string }
+    | { type: "bonus"; cle: string; raison: string }
+);
+
+export type TypeEntree = Entree["type"];
+
+
+export interface Pesee
+{
+    date: Jour;
+    poids: number;
+    fat?: number;
+    eau?: number; 
+    muscles?: number;
+    os?: number;
+    maj: number;          // Epoch ms of last edit, newest wins on merge
+    exportee?: boolean;   // Already appended to the Snotra csv
+}
+
+
+export interface Mensuration
+{
+    date: Jour;
+    taille?: number;
+    hanches?: number;
+    cuisse?: number;
+    bras?: number;
+    poitrine?: number;
+    maj: number;
+}
+
+export interface PeriodeMode
+{
+    id: string;
+    mode: Mode;
+    debut: Jour;
+    fin: Jour;
+    planifie: boolean;    // Declared before it started
+    libelle?: string;
+}
+
+
+export interface Etape { id: string; titre: string; faite?: Jour }
+
+
+export interface Projet
+{
+    id: string;
+    titre: string;
+    domaine: "forge" | "esprit";
+    etapes: Etape[];
+    clos?: Jour;
+    maj?: number;         // Epoch ms of last edit, newest wins on merge
+}
+
+
+export interface Recompense
+{
+    id: string;
+    titre: string;
+    prix: number;         // Gold cents
+    monetaire: boolean;   // Costs real money set aside in the savings account
+}
+
+export interface Achat { id: string; date: Jour; recompense: string; titre: string; prix: number }
+
+// Catalogue challenge id checked automatically from the journal
+export interface Defi { id: string; titre: string; auto?: string }
+
+
+export interface Saga { numero: number; defis: Defi[] }
+
+export interface Revision
+{
+    date: Jour;
+    plancher: number;
+    plafond: number;
+    raison: string;
+}
+
+export interface Quete { id: string; debut: Jour; fin: Jour; raison: string }
+
+
+export interface SyncGithub
+{
+    jeton: string;
+    depot: string;          // owner/name of the private data repository
+    branche: string;
+    cheminEtat: string;
+    cheminCsv: string;      // Snotra journal, empty to disable the export
+    derniere?: number;
+    auto?: boolean;         // sync by itself after changes, on by default
+}
+
+export interface Plaisir { id: string; libelle: string; cout: number }
+
+export interface Etat
+{
+    version: 1;
+    creeLe: Jour;
+    entrees: Entree[];
+    pesees: Pesee[];
+    mensurations: Mensuration[];
+    modes: PeriodeMode[];
+    projets: Projet[];
+    recompenses: Recompense[];
+    achats: Achat[];
+    sagas: Saga[];
+    budget: { plancher: number; plafond: number; revisions: Revision[] };
+    succes: { id: string; date: Jour }[];
+    quetes: Quete[];
+    supprimes: string[];      // Tombstones so a deletion survives a merge
+    reglages: Partial<Reglages>;
+    plaisirs?: Plaisir[];     // Treats added by the user on top of the catalogue
+    sync?: SyncGithub;
+}
+
+
+// User-tunable knobs. Defaults live in config.ts
+export interface Reglages
+{
+    ecranBase: number; // Free screen minutes per day
+    ecranPlafondGain: number; // Max earned screen minutes per day
+    xpParPlaisir: number; // Weekly XP needed to earn one extra terat
+    xpParCentime: number; // XP per gold cent
+    plafondOrMois: number; // Gold cents per month at most
+    dehorsObjectif: number; // minutes outside per day
+    poidsCible: number;
+    poidsCibleLong: number;
+    dateCible: Jour;
+    debutSagas: Jour;
+}

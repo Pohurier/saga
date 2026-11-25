@@ -1,0 +1,346 @@
+// Read-only views computed from the state - levels, treat budget, screen time
+// weekly streaks and current saga without mutating anything
+import type { Domaine, Etat, Jour, Plaisir } from "./types";
+import { CIBLES_SEMAINE, PLAISIRS, RANGS, SAGA_SEMAINES } from "../config";
+import { ajouterJours, ecartJours, joursDe, lundi, mois } from "./dates";
+import { jourNormal, reglages } from "./etat";
+
+// XP and levels
+
+export function xpTotal(etat: Etat): number
+{
+    let xp = 0;
+    for (const e of etat.entrees)
+    {
+        xp += e.xp;
+    }
+    return xp;
+}
+
+export function xpParDomaine(etat: Etat): Record<Domaine, number>
+{
+    const r: Record<Domaine, number> = { corps: 0, foyer: 0, esprit: 0, forge: 0 };
+    for (const e of etat.entrees) 
+    {
+        r[e.domaine] += e.xp;
+    }
+    return r;
+}
+
+
+export function xpEntre(etat: Etat, debut: Jour, fin: Jour): number
+{
+    let xp = 0;
+    for (const e of etat.entrees)
+    {
+        if (e.date >= debut && e.date <= fin)
+        {
+            xp += e.xp;
+        }
+    }
+    return xp;
+}
+
+
+// Level L is reached at 50 L (L - 1) XP (about 200 XP a day reaches level 30
+// in 6 months, and early levels come fast to anchor the habit)
+export function seuilNiveau(n: number): number
+{
+    return 50 * n * (n - 1);
+}
+
+
+export function niveau(xp: number): { niveau: number; dans: number; pour: number }
+{
+    let n = 1;
+    while (xp >= seuilNiveau(n + 1))
+    {
+        n++;
+    }
+    return { niveau: n, dans: xp - seuilNiveau(n), pour: seuilNiveau(n + 1) - seuilNiveau(n) };
+}  
+
+export function rang(n: number): string
+{
+    return [...RANGS].reverse().find((r) => { return n >= r.niveau; })!.titre;
+}
+
+// Gold
+
+export function orGagne(etat: Etat): number
+{
+    let or = 0;
+    for (const e of etat.entrees)
+    {
+        or += e.or;
+    }
+    return or;
+}
+
+
+export function orDisponible(etat: Etat): number
+{
+    let depense = 0;
+    for (const a of etat.achats)
+    {
+        depense += a.prix;
+    }
+    return orGagne(etat) - depense;
+}
+
+
+export function orDuMois(etat: Etat, j: Jour): number
+{
+    const m = mois(j);
+    let or = 0;
+    for (const e of etat.entrees)
+    {
+        if (mois(e.date) === m)
+        {
+            or += e.or;
+        }
+    }
+    return or;
+}
+
+export function euros(centimes: number): string
+{
+    return (centimes / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+}
+
+// Treat budget
+
+// Built-in treats followed by the ones the user added
+export function catalogue(etat: Etat): Plaisir[]
+{
+    return [...PLAISIRS, ...(etat.plaisirs ?? [])];
+}
+
+
+export interface Budget
+{
+    plancher: number;
+    plafond: number;
+    gagnes: number;      // Earned this week by the gestures, above the floor
+    total: number;
+    utilises: number;
+    restants: number;
+    xpSemaine: number;
+    xpProchain: number;  // XP still needed for the next earned treat, 0 at the ceiling
+    jokerUtilise: boolean;
+}
+
+// WARN : weeks and days follow the phone clock. A weigh-in logged abroad, across a time zone
+// can land on the neighbour day and shift a week edge
+export function budget(etat: Etat, j: Jour): Budget
+{
+    const debut = lundi(j);
+    const fin = ajouterJours(debut, 6);
+    const { plancher, plafond } = etat.budget;
+    const parPlaisir = reglages(etat).xpParPlaisir;
+    const xpSemaine = xpEntre(etat, debut, fin);
+    const gagnes = Math.min(plafond - plancher, Math.floor(xpSemaine / parPlaisir));
+    const total = plancher + gagnes;
+    // The cappuccino is a treat, the espresso stay free
+    let utilises = 0;
+    for (const e of etat.entrees)
+    {
+        if (e.date < debut || e.date > fin)
+        {
+            continue;
+        }
+        if (e.type === "plaisir")
+        {
+            utilises += e.cout;
+        }
+        else if (e.type === "cafe" && e.sorte === "cappuccino")
+        {
+            utilises += 1;
+        }
+    }
+    const jokerUtilise = etat.entrees.some((e) => { return e.type === "joker" && mois(e.date) === mois(j); });
+    return {
+        plancher, plafond, gagnes, total, utilises,
+        restants: total - utilises,
+        xpSemaine,
+        xpProchain: total >= plafond ? 0 : (gagnes + 1) * parPlaisir - xpSemaine,
+        jokerUtilise,
+    };
+}
+
+// Screen time
+
+export interface Ecrans { base: number; gagne: number; utilise: number; restant: number; plafond: number }
+
+export function ecrans(etat: Etat, j: Jour): Ecrans
+{
+    const r = reglages(etat);
+    let brut = 0;
+    let utilise = 0;
+    for (const e of etat.entrees)
+    {
+        if (e.date !== j)
+        {
+            continue;
+        }
+        brut += e.gainEcran;
+        if (e.type === "ecran")
+        {
+            utilise += e.minutes;
+        }
+    }
+    const gagne = Math.min(r.ecranPlafondGain, brut);
+    return { base: r.ecranBase, gagne, utilise, restant: r.ecranBase + gagne - utilise,
+             plafond: r.ecranBase + r.ecranPlafondGain };
+}
+
+// Weekly streaks
+
+function compteJour(etat: Etat, j: Jour, cible: string): boolean
+{
+    return etat.entrees.some((e) =>
+    {
+        if (e.date !== j)
+        {
+            return false;
+        }
+        if (cible === "repas")
+        {
+            return e.type === "repas" && e.niveau !== "non";
+        }
+        if (cible === "menage" || cible === "admin" || cible === "projet")
+        {
+            return e.type === "tache" && e.quoi === cible;
+        }  
+        return e.type === cible;
+    });
+}
+
+
+export type EtatSemaine = "reussie" | "neutre" | "manquee" | "en_cours";
+
+
+export interface SemaineCible { debut: Jour; faits: number; attendus: number; etat: EtatSemaine }
+
+
+// Scale target by the share of normal days because a disruption week is
+// neutral and doesn't break the streak
+export function semaineCible(etat: Etat, debut: Jour, cible: { id: string; jours: number }, aujour: Jour): SemaineCible
+{
+    const jours = joursDe(debut, ajouterJours(debut, 6));
+    let normaux = 0;
+    let faits = 0;
+    for (const j of jours)
+    {
+        if (jourNormal(etat, j))
+        {
+            normaux++;
+        }
+        if (compteJour(etat, j, cible.id))
+        {
+            faits++;
+        }
+    }
+    const attendus = Math.ceil(cible.jours * normaux / 7);
+    const finie = ajouterJours(debut, 6) < aujour;
+    let e: EtatSemaine;
+    if (faits >= attendus && attendus > 0)
+    {
+        e = "reussie";
+    }
+    else if (attendus === 0)
+    {
+        e = "neutre";
+    }
+    else
+    {
+        e = finie ? "manquee" : "en_cours";
+    }
+    return { debut, faits, attendus, etat: e };
+}
+
+export interface Serie { id: string; libelle: string; semaines: number; total: number; courante: SemaineCible }
+
+
+// Compute weekly streak, skipping netural weeks and stopping only on a full miss
+// The running total of successful weeks never decreases
+export function series(etat: Etat, aujour: Jour): Serie[]
+{
+    const premier = lundi(etat.creeLe);
+    const lundis: Jour[] = [];
+    for (let l = premier; l <= lundi(aujour); l = ajouterJours(l, 7))
+    {
+        lundis.push(l);
+    }
+    return CIBLES_SEMAINE.map((c) =>
+    {
+        const etats = lundis.map((l) => { return semaineCible(etat, l, c, aujour); });
+        let semaines = 0;
+        for (let i = etats.length - 1; i >= 0; i--)
+        {
+            const e = etats[i].etat;
+            if (e === "reussie")
+            {
+                semaines++;
+            }
+            else if (e === "manquee")
+            {
+                break;
+            }
+        }
+        return { id: c.id, libelle: c.libelle, semaines,
+                 total: etats.filter((e) => { return e.etat === "reussie"; }).length,
+                 courante: etats[etats.length - 1] };
+    });
+}
+
+// "never miss twice"
+
+// Daily habits missed yesterday on a normal day and not yet done today
+export function aNePasRater(etat: Etat, j: Jour): string[]
+{
+    const hier = ajouterJours(j, -1);
+    if (!jourNormal(etat, hier) || !jourNormal(etat, j) || hier < etat.creeLe)
+    {
+        return [];
+    }
+    // Only habits actually practised in the week before : a lapse, not a habit never started
+    const semaine = joursDe(ajouterJours(j, -8), ajouterJours(j, -2));
+    const rater: string[] = [];
+    for (const c of CIBLES_SEMAINE)
+    {
+        if (c.id === "sport")
+        {
+            continue;
+        }
+        const pratiquee = semaine.some((d) => { return compteJour(etat, d, c.id); });
+        if (pratiquee && !compteJour(etat, hier, c.id) && !compteJour(etat, j, c.id))
+        {
+            rater.push(c.libelle); 
+        }
+    }
+    return rater;
+}
+
+// Sagas
+
+export interface InfoSaga { numero: number; debut: Jour; fin: Jour; jour: number; duree: number }  
+
+export function sagaDu(etat: Etat, j: Jour): InfoSaga
+{
+    const depart = reglages(etat).debutSagas;
+    const duree = SAGA_SEMAINES * 7;
+    const ecart = ecartJours(depart, j);
+    const numero = Math.max(1, Math.floor(ecart / duree) + 1);
+    const debut = ajouterJours(depart, (numero - 1) * duree);
+    return { numero, debut, fin: ajouterJours(debut, duree - 1),
+             jour: Math.max(1, ecartJours(debut, j) + 1), duree };
+}
+
+
+export function bornesSaga(etat: Etat, numero: number): { debut: Jour; fin: Jour }
+{
+    const duree = SAGA_SEMAINES * 7;
+    const debut = ajouterJours(reglages(etat).debutSagas, (numero - 1) * duree);
+    return { debut, fin: ajouterJours(debut, duree - 1) };
+}
