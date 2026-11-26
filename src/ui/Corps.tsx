@@ -1,0 +1,151 @@
+// Body : weight trend and targets, measurements, treat budget
+import { useState } from "preact/hooks";
+import { aujour, muter, useEtat } from "./store";
+import { moyenne7, pente, projection, zone, LIBELLE_ZONE } from "../core/tendance";
+import { budget, catalogue } from "../core/bilan";
+import { ecartJours, joli } from "../core/dates";
+import { nouvelId, reglages } from "../core/etat";
+import { BoutonIcone, Carte, Choix, Feuille, fr1, LONGUEUR_TITRE } from "./composants";
+import { Graphique } from "./Graphique";
+import { FormMensurations, FormPesee, FormPlaisir } from "./formulaires";
+
+
+const COUTS = [1, 2, 3].map((n) => { return { v: n, l: `${n} pl.` }; });
+
+function retirer(id: string)
+{
+    muter((e) => 
+    {
+        return { ...e, plaisirs: (e.plaisirs ?? []).filter((x) => { return x.id !== id; }),
+                supprimes: [...e.supprimes, id] };
+    }, ["Plaisir retiré"]);
+}
+
+
+export function Corps()
+{
+    const etat = useEtat();
+    const ceJour = aujour();
+    const parametres = reglages(etat);
+    const [periode, setPeriode] = useState(28);
+    const [ouvert, setOuvert] = useState<null | "pesee" | "mens" | "plaisir">(null);
+    const [nouveau, setNouveau] = useState("");
+    const [cout, setCout] = useState(1);
+    const fermer = () => { setOuvert(null); };
+
+    const m7 = moyenne7(etat.pesees, ceJour);
+    const p14 = pente(etat.pesees, ceJour, 14);
+    const p28 = pente(etat.pesees, ceJour, 28, 10);
+    const z = zone(p14);
+    const joursJuin = ecartJours(ceJour, parametres.dateCible);
+    const requis = m7 !== null && joursJuin > 0 ? ((parametres.poidsCible - m7) / joursJuin) * 7 : null;
+    // Only project a straight trend line while weight is going down because stretching
+    // a short rise over 7 months would be both wrong and discouraging
+    const proj = m7 !== null && p28 !== null && p28 < 0 && joursJuin > 0 ? projection(m7, p28, joursJuin) : null;
+    const budgetSemaine = budget(etat, ceJour);
+    const mens = [...etat.mensurations].reverse().slice(0, 6);
+
+    return (
+        <div class="pile">
+            <Carte titre="Poids" rune="ᚢ" action={<BoutonIcone nom="plus" label="Noter la pesée" onClick={() => setOuvert("pesee")} />}>
+                <Choix valeur={periode} onChange={setPeriode}
+                       options={[{ v: 28, l: "4 sem." }, { v: 90, l: "3 mois" }, { v: 365, l: "1 an" }]} />
+                <Graphique pesees={etat.pesees} jours={periode} cible={parametres.poidsCible} />
+                <div class="chiffres">
+                    <div><span class="grand-chiffre">{m7 !== null ? fr1(m7) : "-"}</span><span>moyenne 7 j (kg)</span></div>
+                    <div>
+                        <span class="grand-chiffre">{p14 !== null ? (p14 > 0 ? "+" : "") + fr1(p14) : "-"}</span>
+                        <span>kg/sem sur 14 j</span>
+                    </div>
+                </div>
+                <p class={`zone zone-${z}`}>{LIBELLE_ZONE[z]}</p>
+                <p class="aide">Une pesée isolée ne dit rien (+/-0,45 kg de bruit). Seules la moyenne et la pente comptent.</p>
+            </Carte>
+
+            <Carte titre="Cap sur juin" rune="ᛏ">
+                <p>
+                    Cible du {joli(parametres.dateCible)} : <strong>{fr1(parametres.poidsCible)} kg</strong>,
+                    {" "}puis {fr1(parametres.poidsCibleLong)} kg à long terme.
+                </p>
+                {requis !== null && (
+                    <p class="aide">Rythme nécessaire : {fr1(-requis)} kg/sem pendant {Math.round(joursJuin /
+                        7)} semaines.</p>
+                )}
+                {proj !== null && <p class="aide">Au rythme des 4 dernières semaines : environ {fr1(proj)} kg en juin.</p>}
+                <p class="aide">
+                    Prendre du muscle fait monter la balance. Le tour de taille et les défis "forme"
+                    (randonnée longue, séances de salle) racontent la vraie progression.
+                </p>
+            </Carte>
+
+            <Carte titre="Mensurations" rune="ᛗ" action={<BoutonIcone nom="plus" label="Prendre les mensurations" onClick={() => setOuvert("mens")} />}>
+                {mens.length === 0 ? <p class="aide">Une fois par semaine,
+                 le même jour. Le tour de taille est le plus parlant.</p> : (
+                    <table class="tableau">
+                        <thead><tr><th>Date</th><th>Taille</th><th>Hanches</th><th>Cuisse</th><th>Bras</th><th>Poitr.</th></tr></thead>
+                        <tbody>
+                            {mens.map((m) => { return (
+                                <tr><td>{joli(m.date)}</td><td>{m.taille ?? "-"}</td><td>{m.hanches ?? "-"}</td> 
+                                    <td>{m.cuisse ?? "-"}</td><td>{m.bras ?? "-"}</td><td>{m.poitrine ?? "-"}</td></tr>
+                            ); })}
+                        </tbody>
+                    </table>
+                )}
+            </Carte>
+
+            <Carte titre="Budget plaisir" rune="ᚷ" action={<BoutonIcone nom="plus" label="Noter un plaisir" onClick={() => setOuvert("plaisir")} />}>
+                <p>
+                    Cette semaine : <strong>{budgetSemaine.total}</strong> plaisirs ({budgetSemaine.plancher} offerts
+                    + {budgetSemaine.gagnes} gagnés, plafond {budgetSemaine.plafond}), {budgetSemaine.utilises} utilisés.
+                </p>
+                <p class="aide">
+                    Le plancher est garanti quoi que dise la balance. Les gestes de la semaine en ajoutent un tous les
+                    {" "}{parametres.xpParPlaisir} XP. Le plancher et le plafond se revoient à la fin de chaque saga selon la tendance.
+                </p>
+                <h3>Catalogue</h3>
+                <ul class="catalogue">
+                    {catalogue(etat).map((p) =>
+                    {
+                        // Allow deleting only custom user treats while keeping the built-in catalogue
+                        const perso = etat.plaisirs?.some((x) => { return x.id === p.id; });
+                        return (
+                            <li>
+                                <span>{p.libelle}</span>
+                                <span class="aide">{p.cout} pl.</span>
+                                {perso && <BoutonIcone nom="fermer" discret label={`Retirer ${p.libelle}`} onClick={() => retirer(p.id)} />}
+                            </li>
+                        );
+                    })}
+                </ul>
+                <form class="ligne-saisie plaisir-neuf" onSubmit={(ev) =>
+                {
+                    ev.preventDefault();
+                    const libelle = nouveau.trim();
+                    if (!libelle)
+                    {
+                        return;
+                    }
+                    const neuf = { id: nouvelId(), libelle, cout };
+                    muter((e) => { return { ...e, plaisirs: [...(e.plaisirs ?? []), neuf] }; },
+                          [`Plaisir ajouté : ${libelle}`]);
+                    setNouveau("");
+                }}>
+                    <input placeholder="Nouveau plaisir (ex. burger)" value={nouveau} required maxLength={LONGUEUR_TITRE}
+                           onInput={(e) => setNouveau(e.currentTarget.value)} />
+                    <Choix valeur={cout} onChange={setCout} options={COUTS} />
+                    <BoutonIcone nom="plus" label="Ajouter ce plaisir" type="submit" />
+                </form>
+            </Carte>
+
+            <Feuille titre="Pesée du matin" ouverte={ouvert === "pesee"} fermer={fermer}>
+                <FormPesee date={ceJour} fini={fermer} />
+            </Feuille>
+            <Feuille titre="Mensurations" ouverte={ouvert === "mens"} fermer={fermer}>
+                <FormMensurations date={ceJour} fini={fermer} />
+            </Feuille>
+            <Feuille titre="Plaisir" ouverte={ouvert === "plaisir"} fermer={fermer}>
+                <FormPlaisir date={ceJour} fini={fermer} />
+            </Feuille>
+        </div>
+    );
+}
