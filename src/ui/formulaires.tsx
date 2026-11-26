@@ -1,0 +1,214 @@
+// Entry forms shown in bottom sheets. Each one is meant to take 2 taps
+import { useState } from "preact/hooks";
+import type { Activite, Difficulte, Jour, TacheJour } from "../core/types";
+import { ACTIVITES, DIFFICULTES, TACHES, XP } from "../config";
+import { noter, sauverMensuration, sauverPesee, useEtat } from "./store";
+import { budget, catalogue } from "../core/bilan";
+import { minutesTache } from "../core/regles";
+import { Champ, Choix, MOTIF_NOMBRE, nombre } from "./composants";
+
+
+export function FormPesee({ date, fini }: { date: Jour; fini: () => void })
+{
+    const etat = useEtat();
+    const existante = etat.pesees.find((p) => { return p.date === date; });
+    // The body composition fields default to the previous weigh-in, they move slowly
+    const derniere = [...etat.pesees].reverse().find((p) => { return p.date < date; });
+    const depart =
+    {
+        poids: existante?.poids?.toString() ?? "",
+        fat: (existante?.fat ?? derniere?.fat)?.toString() ?? "",
+        eau: (existante?.eau ?? derniere?.eau)?.toString() ?? "",
+        muscles: existante?.muscles?.toString() ?? "",
+        os: (existante?.os ?? derniere?.os)?.toString() ?? "",
+    };
+    const [v, setV] = useState(depart);
+    const [details, setDetails] = useState(false);
+    const poids = nombre(v.poids);
+    const ok = poids !== undefined && poids > 30 && poids < 250;
+    const champ = (k: keyof typeof v, label: string) =>
+    {
+        return (
+            <Champ label={label}>
+                <input inputMode="decimal" pattern={MOTIF_NOMBRE} maxLength={6} value={v[k]}
+                       onInput={(e) => setV({ ...v, [k]: e.currentTarget.value })} />
+            </Champ>
+        );
+    };
+    return (
+        <form onSubmit={(e) =>
+        {
+            e.preventDefault();
+            if (!ok)
+            {
+                return;
+            }
+            sauverPesee({ date, poids: poids!, fat: nombre(v.fat), eau: nombre(v.eau),
+                          muscles: nombre(v.muscles), os: nombre(v.os) });
+            fini();
+        }}>
+            <Champ label="Poids (kg)">
+                <input class="grand" inputMode="decimal" autoFocus required pattern={MOTIF_NOMBRE} maxLength={6}
+                       placeholder={derniere ? String(derniere.poids) : "en kg"}
+                       value={v.poids} onInput={(e) => setV({ ...v, poids: e.currentTarget.value })} />
+            </Champ>
+            <button type="button" class="lien" onClick={() => setDetails(!details)}>
+                {details ? "Masquer" : "Ajouter"} graisse, eau, muscles, os
+            </button>
+            {details && (
+                <div class="grille-2">
+                    {champ("fat", "Graisse %")}
+                    {champ("eau", "Eau %")}
+                    {champ("muscles", "Muscles %")}   
+                    {champ("os", "Os %")}
+                </div>
+            )}
+            <button class="principal" disabled={!ok}>Enregistrer</button>
+        </form>
+    );
+}
+
+
+export function FormMensurations({ date, fini }: { date: Jour; fini: () => void })
+{
+    const etat = useEtat();
+    const derniere = etat.mensurations[etat.mensurations.length - 1];
+    const cles = [["taille", "Tour de taille"], ["hanches", "Hanches"], ["cuisse", "Cuisse"],
+                  ["bras", "Bras"], ["poitrine", "Poitrine"]] as const;
+    const [v, setV] = useState<Record<string, string>>({});
+    return (
+        <form onSubmit={(e) =>
+        {
+            e.preventDefault();
+            // A measure outside 10-250 cm is a typo, "4000" for "40,00" : it's left out like an empty field
+            const m: Record<string, number | undefined> = {};
+            for (const [k] of cles)
+            {
+                const cm = nombre(v[k] ?? "");
+                m[k] = cm !== undefined && cm >= 10 && cm <= 250 ? cm : undefined;
+            }
+            sauverMensuration({ date, ...m });
+            fini();
+        }}>
+            <p class="aide">En centimètres, au même endroit chaque semaine. Tout est optionnel.</p>
+            <div class="grille-2">
+                {cles.map(([k, l]) => { return (
+                    <Champ label={l}>
+                        <input inputMode="decimal" pattern={MOTIF_NOMBRE} maxLength={5} placeholder={derniere?.[k]?.toString() ?? ""}
+                               value={v[k] ?? ""} onInput={(e) => setV({ ...v, [k]: e.currentTarget.value })} />
+                    </Champ>
+                ); })}
+            </div>
+            <button class="principal">Enregistrer (+{XP.mensuration} XP)</button>
+        </form>
+    );
+}
+
+
+interface PropsSport
+{
+    date: Jour;
+    fini: () => void;
+    activite?: Activite;
+    minutes?: number;
+}
+
+export function FormSport({ date, fini, activite: init, minutes: initMinutes }: PropsSport)
+{
+    const [activite, setActivite] = useState<Activite>(init ?? "salle");
+    const [minutes, setMinutes] = useState(initMinutes ?? 30);
+    const [difficulte, setDifficulte] = useState<Difficulte>("moderee");
+    const [libre, setLibre] = useState("");
+    const xp = Math.round(minutes * XP.sportParMinute[difficulte]);
+    // A trek opens on long durations, any other session on short ones
+    const long = (initMinutes ?? 0) >= 180;
+    const durees = [15, 30, 45, 60, 90, 180, 240, 360].filter((m) => { return long ? m >= 60 : m <= 180; });
+    const optionsDuree = durees.map((m) => { return { v: m, l: m < 60 ? `${m} min` : `${m / 60} h` }; });
+    const optionsDifficulte = (Object.keys(DIFFICULTES) as Difficulte[]).map((d) => { return { v: d,
+        l: DIFFICULTES[d] }; });
+    return (
+        <div>
+            <div class="grille-choix">
+                {(Object.keys(ACTIVITES) as Activite[]).map((a) => { return (
+                    <button type="button" class={a === activite ? "actif" : ""} onClick={() => setActivite(a)}>
+                        {ACTIVITES[a]}
+                    </button>
+                ); })}
+            </div>
+            <h3>Durée</h3>
+            <Choix valeur={minutes} onChange={(m) => { setMinutes(m); setLibre(""); }} options={optionsDuree} />
+            <Champ label="ou en minutes">
+                <input inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} value={libre} placeholder="ex. 40"
+                       onInput={(e) =>
+                       {
+                           setLibre(e.currentTarget.value);
+                           const n = nombre(e.currentTarget.value);
+                           if (n)
+                           {
+                               setMinutes(Math.round(n));
+                           }
+                       }} />
+            </Champ>
+            <h3>Difficulté</h3>
+            <Choix valeur={difficulte} onChange={setDifficulte} options={optionsDifficulte} />
+            <button class="principal" onClick={() => { noter({ type: "sport", date, activite, minutes,
+                                                              difficulte }); fini(); }}>
+                Noter - ~{xp} XP
+            </button>
+        </div>
+    );
+}
+
+export function FormTache({ date, quoi, fini }: { date: Jour; quoi: TacheJour; fini: () => void })
+{
+    const etat = useEtat();
+    const deja = minutesTache(etat, date, quoi);
+    return (
+        <div>
+            <p class="aide">
+                Déjà {deja} min aujourd'hui. {XP.tacheSeuilMin} min valident la journée,
+                {" "}{XP.tachePleineMin} min donnent les points complets. Pas de rattrapage, pas de dette.
+            </p>
+            <div class="grille-choix">
+                {[5, 10, 15, 20, 30].map((m) => { return (
+                    <button type="button" onClick={() => { noter({ type: "tache", date, quoi, minutes: m }); fini(); }}>
+                        +{m} min
+                    </button>
+                ); })}
+            </div>
+            {quoi === "admin" && (
+                <p class="aide">Bloquée ? Écris la toute prochaine action concrète, lance un pomodoro de 2 min dans la Forge, et arrête-toi si tu veux.</p>
+            )}
+            <p class="aide">{TACHES[quoi].libelle}</p>
+        </div>
+    );
+}
+
+
+export function FormPlaisir({ date, fini }: { date: Jour; fini: () => void })
+{ 
+    const etat = useEtat();
+    const b = budget(etat, date);
+    // The cappuccino has its own button on the coffee card
+    const plaisirs = catalogue(etat).filter((p) => { return p.id !== "cappuccino"; });
+    return (
+        <div>
+            <p class="aide">
+                {b.restants >= 0 ? `Il reste ${b.restants} plaisirs cette semaine.` : `Budget dépassé de ${-b.restants}.`}
+                {" "}C'est noté pour la lucidité, sans aucune pénalité.
+            </p>
+            <div class="grille-choix">
+                {plaisirs.map((p) => { return (
+                    <button type="button" onClick={() => { noter({ type: "plaisir", date, plaisir: p.id,
+                                                                  cout: p.cout }); fini(); }}>
+                        {p.libelle}{p.cout > 1 ? ` (${p.cout})` : ""}
+                    </button>
+                ); })}
+            </div>
+            <button class={b.jokerUtilise ? "secondaire" : "principal"} disabled={b.jokerUtilise}
+                    onClick={() => { noter({ type: "joker", date }); fini(); }}>
+                {b.jokerUtilise ? "Joker du mois déjà utilisé" : "Utiliser le joker du mois"}
+            </button>
+        </div>
+    );
+}
