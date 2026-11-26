@@ -1,0 +1,362 @@
+// More : disruption modes, sync and backups, settings, eye-care sheet
+import { useState } from "preact/hooks";
+import type { Mode, Pesee, Reglages } from "../core/types";
+import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
+import { etatDepuis, fusionner, nouvelId, reglages } from "../core/etat";
+import { ajouterJours, joli } from "../core/dates";
+import { lireCsv, lireCsvDistant } from "../core/sync";
+import { MODES, REGLAGES_DEFAUT } from "../config";
+import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
+
+// owner/name of a GitHub repository, the characters GitHub allow in each
+const MOTIF_DEPOT = "[A-Za-z0-9-]+/[A-Za-z0-9._-]+";
+import { installer, useInstallation } from "./installation";
+
+function Installer()
+{
+    const etat = useInstallation();
+    if (etat === "installee")
+    {
+        return null;
+    }
+    return (
+        <Carte titre="Installer sur le téléphone" rune="ᛏ">
+            <p class="aide">
+                Saga s'ouvre alors comme une appli, marche hors ligne, et le navigateur garde tes données.
+            </p>
+            {etat === "invite" && (
+                <button type="button" class="principal" onClick={async () =>
+                {
+                    if (await installer())
+                    {
+                        toast("Saga est sur l'écran d'accueil");
+                    }
+                }}>Installer</button>
+            )}
+            {etat === "ios" && (
+                <p class="aide">Dans Safari : bouton Partager, puis "Sur l'écran d'accueil".</p>
+            )}
+            {etat === "menu" && (
+                <p class="aide">Ouvre le menu du navigateur, puis "Installer l'application" ou "Ajouter à l'écran d'accueil".</p>
+            )}
+        </Carte>
+    );
+}
+
+
+function Modes()
+{
+    const etat = useEtat();
+    const j = aujour();
+    const [mode, setMode] = useState<Mode>("voyage");
+    const [debut, setDebut] = useState(j);
+    const [fin, setFin] = useState(ajouterJours(j, 2));
+    const [libelle, setLibelle] = useState("");
+    const avenir = etat.modes.filter((m) => { return m.fin >= j; });
+    avenir.sort((a, b) => { return a.debut.localeCompare(b.debut); });
+    const declarer = () =>
+    {
+        const p = { id: nouvelId(), mode, debut, fin, planifie: debut > j, libelle: libelle || undefined };
+        muter((e) => { return { ...e, modes: [...e.modes, p] }; },
+              [debut > j ? "Perturbation planifiée" : "Mode activé"]);
+    };
+    // A running disruption ends yesterday, never before its own 1st day
+    const terminer = (id: string) =>
+    {
+        const hier = ajouterJours(j, -1);
+        muter((e) =>
+        {
+            return { ...e, modes: e.modes.map((x) => { return x.id === id ? { ...x,
+                fin: hier < x.debut ? x.debut : hier } : x; }) };
+        }, ["Retour au mode normal"]);
+    };
+    const oublier = (id: string) =>
+    {
+        muter((e) =>
+        {
+            return { ...e, modes: e.modes.filter((x) => { return x.id !== id; }), supprimes: [...e.supprimes, id] };
+        });
+    };
+    const declarables = (Object.keys(MODES) as Mode[]).filter((m) => { return m !== "normal"; });
+    return (
+        <Carte titre="Modes perturbation" rune="ᚱ">
+            <p class="aide">
+                Déclare un voyage, une fête, un rush ou une maladie : les séries se mettent en pause et chaque habitude  
+                passe à sa version minimale. Préparé à l'avance, c'est même récompensé.
+            </p>
+            <div class="grille-choix">
+                {declarables.map((m) => { return (
+                    <button type="button" class={m === mode ? "actif" : ""} onClick={() => setMode(m)}>{MODES[m].icone} {MODES[m].libelle}</button>
+                ); })}
+            </div>
+            <ul class="liste">{MODES[mode].minimum.map((x) => { return <li>{x}</li>; })}</ul>
+            <div class="grille-2">
+                <Champ label="Du"><input type="date" value={debut} onInput={(e) => setDebut(e.currentTarget.value)} /></Champ>
+                <Champ label="Au"><input type="date" value={fin} min={debut} onInput={(e) => setFin(e.currentTarget.value)} /></Champ>
+            </div>
+            <Champ label="Libellé (optionnel)">
+                <input value={libelle} placeholder="Noël chez la belle-famille" maxLength={LONGUEUR_TITRE}
+                       onInput={(e) => setLibelle(e.currentTarget.value)} />
+            </Champ>
+            <button type="button" class="principal" disabled={fin < debut} onClick={declarer}>
+                {debut > j ? "Planifier" : "Activer"}
+            </button>
+            {avenir.length > 0 && (
+                <ul class="journal">
+                    {avenir.map((m) => { return (
+                        <li>
+                            <span class="quoi">{MODES[m.mode].icone} {m.libelle ?? MODES[m.mode].libelle}</span>
+                            <span class="aide">{joli(m.debut)} au {joli(m.fin)}</span> 
+                            {m.debut <= j
+                                ? <button type="button" class="petit" onClick={() => terminer(m.id)}>Terminer</button>
+                                : <button type="button" class="discret" aria-label="Supprimer" onClick={() => oublier(m.id)}>✕</button>}
+                        </li>
+                    ); })}
+                </ul>
+            )}
+        </Carte>
+    );
+}
+
+
+function importerPesees(pesees: Pesee[])
+{
+    let n = 0;
+    muter((e) =>
+    {
+        const connues = new Set(e.pesees.map((p) => { return p.date; }));
+        const neuves = pesees.filter((p) => { return !connues.has(p.date); });
+        n = neuves.length;
+        const toutes = [...e.pesees, ...neuves];
+        toutes.sort((a, b) => { return a.date.localeCompare(b.date); });
+        return { ...e, pesees: toutes };
+    });
+    toast(`${n} pesée(s) d'historique importée(s)`);
+}
+
+
+function Synchro()
+{
+    const etat = useEtat();
+    const s = etat.sync ?? { jeton: "", depot: "", branche: "main", cheminEtat: "data/saga_etat.json",
+                            cheminCsv: "data/journal_quotidien.csv" };
+    const [v, setV] = useState(s);
+    const [occupe, setOccupe] = useState(false);
+    // A pasted path or token often holds a stray space
+    const poser = (cle: "depot" | "branche" | "cheminEtat" | "cheminCsv" | "jeton") =>
+    {
+        return (e: { currentTarget: HTMLInputElement }) => { setV({ ...v, [cle]: e.currentTarget.value.trim() }); };
+    };
+    const lancer = async () =>
+    {
+        setOccupe(true);
+        await synchroniserMaintenant(true);
+        setOccupe(false);
+    }; 
+    // The time of the last sync stays with the device, the form never holds it
+    const enregistrer = () =>
+    {
+        muter((e) => { return { ...e, sync: { ...v, derniere: e.sync?.derniere } }; },
+              ["Réglages de synchro enregistrés"]);
+        synchroniserMaintenant();
+    };
+    return (
+        <Carte titre="Synchronisation GitHub" rune="ᛁ">
+            <p class="aide">
+                L'état complet va dans un fichier JSON du dépôt privé de données, et chaque nouvelle pesée est ajoutée
+                au journal de Snotra. Crée un jeton "fine-grained" limité à ce seul dépôt, avec le droit Contents
+                en lecture et écriture.
+            </p>
+            <p class="aide">
+                À saisir une seule fois : les réglages et le jeton restent enregistrés dans ce navigateur, et ne sont
+                jamais poussés. Sur téléphone, installe l'appli sur l'écran d'accueil pour que le navigateur ne les
+                efface pas. Il faut les saisir une fois par appareil.
+            </p>
+            <Champ label="Dépôt (propriétaire/nom)">
+                <input value={v.depot} placeholder="compte/donnees-saga" required pattern={MOTIF_DEPOT} maxLength={140}
+                       onInput={poser("depot")} />
+            </Champ>
+            <Champ label="Branche">
+                <input value={v.branche} required maxLength={100} onInput={poser("branche")} />
+            </Champ>
+            <Champ label="Fichier d'état">
+                <input value={v.cheminEtat} required maxLength={200} onInput={poser("cheminEtat")} />
+            </Champ>
+            <Champ label="Journal Snotra (vide pour ne pas l'alimenter)">
+                <input value={v.cheminCsv} maxLength={200} onInput={poser("cheminCsv")} />
+            </Champ>
+            <Champ label="Jeton GitHub">
+                <input type="password" autoComplete="off" required maxLength={255} value={v.jeton} onInput={poser("jeton")} />
+            </Champ>
+            <label class="case">
+                <input type="checkbox" checked={v.auto !== false} onChange={() => setV({ ...v,
+                    auto: v.auto === false })} />
+                Synchro automatique : à l'ouverture, 20 s après chaque saisie et en quittant l'appli
+            </label>
+            <div class="grille-choix">
+                <button type="button" class="secondaire" onClick={enregistrer}>Enregistrer</button>
+                <button type="button" class="principal" disabled={occupe || !etat.sync?.jeton} onClick={lancer}>
+                    {occupe ? "..." : "Synchroniser maintenant"}
+                </button>
+            </div>
+            {etat.sync?.jeton && etat.sync.cheminCsv && (
+                <button type="button" class="lien" onClick={async () =>
+                {
+                    try { importerPesees(lireCsv(await lireCsvDistant(etat.sync!))); }
+                    catch (err) { toast(`Échec : ${(err as Error).message.slice(0, 140)}`); }
+                }}>Importer l'historique des pesées depuis Snotra</button>
+            )}
+            {etat.sync?.derniere && <p class="aide">Dernière synchro : {new Date(etat.sync.derniere).toLocaleString("fr-FR")}</p>}
+        </Carte>
+    );
+}
+
+
+function Sauvegarde()
+{
+    const exporter = () =>
+    {
+        const e = { ...lireEtat(), sync: undefined };
+        const url = URL.createObjectURL(new Blob([JSON.stringify(e, null, 1)], { type: "application/json" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `saga-${aujour()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+    const importer = async (f: File) =>
+    {
+        const texte = await f.text();
+        // A csv is the Snotra journal, anything else a full backup
+        if (f.name.endsWith(".csv"))
+        {
+            importerPesees(lireCsv(texte));
+        }
+        else
+        {
+            try 
+            {
+                remplacer(fusionner(lireEtat(), etatDepuis(texte, aujour())), "Sauvegarde fusionnée");
+            }
+            catch (err) { toast(`Import impossible : ${(err as Error).message}`); }
+        }
+    };
+    return (
+        <Carte titre="Sauvegarde" rune="ᛟ">
+            <p class="aide">Les données vivent sur ce téléphone. Exporte de temps en temps, ou utilise la synchro. Un import fusionne, il n'écrase rien.</p>
+            <div class="grille-choix">
+                <button type="button" class="secondaire" onClick={exporter}>Exporter (JSON)</button>
+                <label class="bouton secondaire">
+                    Importer JSON ou CSV Snotra
+                    <input type="file" accept=".json,.csv" hidden onChange={(e) => { const f = e.currentTarget.files?.[0]; if (f) importer(f); }} />
+                </label>
+            </div>
+        </Carte>
+    ); 
+}
+
+const CHAMPS: { k: keyof Reglages; l: string; type?: "date" }[] = [
+    { k: "poidsCible", l: "Poids cible (kg)" },
+    { k: "poidsCibleLong", l: "Cible long terme (kg)" },
+    { k: "dateCible", l: "Date de la cible", type: "date" },
+    { k: "ecranBase", l: "Écran offert par jour (min)" },
+    { k: "ecranPlafondGain", l: "Écran gagnable par jour (min)" },
+    { k: "xpParPlaisir", l: "XP par plaisir gagné" },
+    { k: "dehorsObjectif", l: "Objectif dehors (min)" },
+    { k: "xpParCentime", l: "XP pour 1 centime" },
+    { k: "plafondOrMois", l: "Plafond cagnotte / mois (centimes)" },
+    { k: "debutSagas", l: "Début des sagas", type: "date" },
+];
+
+function options(valeurs: number[]): { v: number; l: string }[]
+{
+    return valeurs.map((n) => { return { v: n, l: String(n) }; });
+}
+
+
+function Parametres()
+{
+    const etat = useEtat();
+    const r = reglages(etat);
+    return (
+        <Carte titre="Réglages" rune="ᛗ">
+            <p class="aide">Tout est ajustable selon ton expérience. Les points déjà gagnés ne changent pas.</p>
+            <div class="grille-2">
+                {CHAMPS.map((c) => { return (
+                    <Champ label={c.l}>
+                        <input {...(c.type ? { type: "date" as const } : { type: "text" as const,
+                            inputMode: "decimal" as const })}
+                               value={String(r[c.k])}
+                               onChange={(e) =>
+                               {
+                                   const brut = e.currentTarget.value;
+                                   const val = c.type === "date" ? brut : nombre(brut); 
+                                   // An unreadable number leaves the setting as it was
+                                   if (val !== undefined && val !== "")
+                                   {
+                                       muter((x) => { return { ...x, reglages: { ...x.reglages,
+                                           [c.k]: val } }; }, ["Réglage enregistré"]); 
+                                   }
+                               }} />
+                    </Champ>
+                ); })}
+            </div>
+            <h3>Budget plaisir</h3>
+            <div class="grille-2">
+                <Champ label="Plancher / semaine">
+                    <Choix valeur={etat.budget.plancher} options={options([2, 3, 4, 5])} onChange={(v) =>
+                    {
+                        // The ceiling fllows a floor raised above it
+                        muter((x) => { return { ...x, budget: { ...x.budget, plancher: v,
+                                                               plafond: Math.max(v, x.budget.plafond) } }; });
+                    }} />
+                </Champ>
+                <Champ label="Plafond / semaine">
+                    <Choix valeur={etat.budget.plafond} options={options([4, 5, 6, 7, 8])} onChange={(v) =>
+                    {
+                        muter((x) => { return { ...x, budget: { ...x.budget, plafond: Math.max(v,
+                            x.budget.plancher) } }; });
+                    }} />
+                </Champ>
+            </div>
+            <button type="button" class="lien" onClick={() => muter((x) => { return { ...x, reglages: {} }; },
+                                                                    ["Réglages par défaut"])}>
+                Revenir aux valeurs par défaut ({Object.keys(REGLAGES_DEFAUT).length} réglages)
+            </button>
+        </Carte>
+    );
+}
+
+function FicheYeux()
+{
+    return (
+        <Carte titre="Prendre soin de ses yeux" rune="ᛇ">
+            <ul class="liste">
+                <li><strong>20-20-20</strong> : toutes les 20 minutes d'écran, regarder à plus de 6 m pendant 20 secondes. Les pauses pomodoro le proposent.</li>
+                <li><strong>Dehors chaque jour</strong> : la lumière naturelle et la vision lointaine sont ce qui protège le mieux de la myopie. Vise 1 à 2 h, les trajets à pied comptent.</li>
+                <li><strong>Distance</strong> : l'écran d'ordinateur à un bras (50-70 cm), le haut de l'écran à hauteur des yeux, le téléphone à au moins 35-40 cm.</li>
+                <li><strong>Clignement</strong> : on cligne beaucoup moins devant un écran. Cligne volontairement, et pense aux larmes artificielles si les yeux sont secs.</li>
+                <li><strong>Lumière</strong> : pas d'écran dans le noir, une luminosité proche de celle de la pièce.</li>
+                <li><strong>Le soir</strong> : le livre papier plutôt que le téléphone, c'est aussi meilleur pour le sommeil.</li>
+            </ul>
+            <p class="bandeau">
+                Les exercices reposent les yeux mais ne corrigent pas la vue. Une vision qui baisse se fait
+                mesurer chez un ophtalmologue.
+            </p>
+        </Carte>
+    );
+}
+
+export function Plus()
+{
+    return (
+        <div class="pile">
+            <Installer />
+            <Modes />
+            <Synchro />
+            <Sauvegarde />  
+            <Parametres />
+            <FicheYeux />
+        </div>
+    );
+}
