@@ -217,4 +217,22 @@ describe("store", () =>
         s.noter({ type: "yeux", date: jour });
         expect(m.get(CLE)).toBe(futur);
     });
+
+    it("keeps the pomodoro timer in memory when storage refuses it", async () =>
+    {
+        stockage({}, true);
+        vi.resetModules();
+        const t = await import("../src/ui/minuteur");
+        t.ecrireMinuteur({ phase: "travail", debut: 1, duree: 25 });
+        expect(t.lireMinuteur()).toMatchObject({ phase: "travail", debut: 1 });
+    });
+
+    it("reads a number only when the whole text is one", async () =>
+    {
+        const { nombre } = await import("../src/ui/composants");
+        expect(nombre("2,5,0")).toBeUndefined();
+        expect(nombre("2,5")).toBe(2.5);
+        expect(nombre(" 70.4 ")).toBe(70.4);
+        expect(nombre("12abc")).toBeUndefined();
+    });
 });

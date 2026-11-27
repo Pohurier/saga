@@ -77,18 +77,21 @@ const DOMAINES = new Set(["corps", "foyer", "esprit", "forge"]);
 // Check own keys only because "toString" sits on the prototye
 const DANS = (liste: object) => { return (v: unknown) => { return texte(v) && Object.hasOwn(liste, v); }; };
 const NOMBRE = (v: unknown) => { return typeof v === "number" && Number.isFinite(v) && v >= 0; };
+// A day holds 1440 minutes, the costliest treat of the catalogue costs 3
+const MINUTES = (v: unknown) => { return NOMBRE(v) && (v as number) <= 1440; };
+const COUT = (v: unknown) => { return NOMBRE(v) && (v as number) <= 10; };
 
 // The fields each kind of line needs to be shown and counted : a chore without its quoi would
 // crash the day screen, a treat without its cost turns the budget into NaN. Unknown kinds go
 const CHAMPS: Record<string, Record<string, (v: unknown) => boolean>> = {
     pesee: {}, joker: {}, pomodoro: {}, ponctuel: {}, yeux: {},
-    sport: { activite: DANS(ACTIVITES), minutes: NOMBRE, difficulte: DANS(DIFFICULTES) },
-    tache: { quoi: DANS(TACHES), minutes: NOMBRE },
+    sport: { activite: DANS(ACTIVITES), minutes: MINUTES, difficulte: DANS(DIFFICULTES) },
+    tache: { quoi: DANS(TACHES), minutes: MINUTES },
     repas: { niveau: DANS({ oui: 1, plutot: 1, non: 1 }) },
-    plaisir: { plaisir: texte, cout: NOMBRE },
+    plaisir: { plaisir: texte, cout: COUT },
     cafe: { sorte: DANS({ expresso: 1, cappuccino: 1 }) },
-    ecran: { quoi: DANS({ webnovel: 1, jeu: 1 }), minutes: NOMBRE },
-    dehors: { minutes: NOMBRE },
+    ecran: { quoi: DANS({ webnovel: 1, jeu: 1 }), minutes: MINUTES },
+    dehors: { minutes: MINUTES },
     etape: { projet: texte, etape: texte },
     projet_clos: { projet: texte },
     defi: { saga: NOMBRE, defi: texte },
@@ -161,7 +164,7 @@ function reglagesLus(x: unknown): Partial<Reglages>
 
 // A JSON document read back as a state. What isn't a Saga state is refused, every record
 // is checked, and a field an older version didn't write yet takes its default
-export function etatDepuis(json: string, aujour: Jour): Etat  
+export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): Etat
 {
     const lu: unknown = JSON.parse(json);
     if (!objet(lu) || lu.version !== 1 || !Array.isArray(lu.entrees))
@@ -262,8 +265,9 @@ export function etatDepuis(json: string, aujour: Jour): Etat
                 cout: Math.max(0, fini(p.cout)) } : null;
         }),
     };
-    // The sync settings exist only in the local copy, neer in a pushed one
-    if (objet(lu.sync) && texte(lu.sync.jeton) && texte(lu.sync.depot))
+    // Read sync settings from local storage only, ignoring any token or
+    // repository in an imported file that would redirect weigh-ins there
+    if (stockageLocal && objet(lu.sync) && texte(lu.sync.jeton) && texte(lu.sync.depot))
     {
         relu.sync = lu.sync as unknown as Etat["sync"];
     }

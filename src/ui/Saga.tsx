@@ -2,7 +2,7 @@
 // budget review, gold and rewards shop, achievements
 import { useState } from "preact/hooks";
 import type { Recompense, Revision, Saga } from "../core/types";
-import { aujour, muter, noter, useEtat } from "./store"; 
+import { aujour, muter, noter, toast, useEtat } from "./store";
 import { bornesSaga, euros, niveau, orDisponible, orDuMois, rang, sagaDu, series, xpParDomaine,
         xpTotal } from "../core/bilan";
 import { CATALOGUE_DEFIS, defCatalogue } from "../core/defis";
@@ -218,7 +218,14 @@ function Cagnotte()
     const prendre = (x: Recompense) =>
     {
         const achat = { id: nouvelId(), date: j, recompense: x.id, titre: x.titre, prix: x.prix };
-        muter((e) => { return { ...e, achats: [...e.achats, achat] }; }, [`Récompense prise : ${x.titre}`]);
+        // The balance is checked again on the state the change applies to, not on the rendered one
+        let pris = false;
+        muter((e) =>
+        {
+            pris = orDisponible(e) >= x.prix;
+            return pris ? { ...e, achats: [...e.achats, achat] } : e;
+        });
+        toast(pris ? `Récompense prise : ${x.titre}` : "Cagnotte insuffisante pour cette récompense");
     };
     const retirer = (id: string) =>
     {

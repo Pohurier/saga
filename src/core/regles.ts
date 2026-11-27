@@ -247,9 +247,11 @@ export function rebaremer(etat: Etat, j: Jour): Etat
     const refaites = new Map<string, Entree>();
     for (const e of ordre)
     {
-        const calc = bareme(cours, e as unknown as Brouillon);
-        // Gold stays frozen while the XP doesn't move : today's rate never rewrites a past gain
-        const or = calc.xp === e.xp ? e.or : orPour(cours, j, calc.xp);
+        // Points only go down, to hold a cap : a setting loosened since never pays a line what it
+        // didn't earn. Gold stays frozen while the XP doesn't move
+        const bar = bareme(cours, e as unknown as Brouillon);
+        const calc = { xp: Math.min(bar.xp, e.xp), gainEcran: Math.min(bar.gainEcran, e.gainEcran) };
+        const or = calc.xp === e.xp ? e.or : Math.min(e.or, orPour(cours, j, calc.xp));
         const pareil = calc.xp === e.xp && calc.gainEcran === e.gainEcran && or === e.or;
         const neuve = pareil ? e : { ...e, xp: calc.xp, gainEcran: calc.gainEcran, or };
         if (!pareil)

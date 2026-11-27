@@ -34,7 +34,7 @@ function charger(): Etat
         vu = brut;
         try
         {
-            return etatDepuis(brut, aujourdhui());
+            return etatDepuis(brut, aujourdhui(), true);
         }
         catch (err)
         {
@@ -103,7 +103,7 @@ function rafraichir(): boolean
     vu = brut;
     try
     {  
-        const autre = etatDepuis(brut, aujourdhui());
+        const autre = etatDepuis(brut, aujourdhui(), true);
         const fusion = { ...fusionner(autre, etat), sync: autre.sync ?? etat.sync };
         // A concurrent write may have overwritten a line this tab still holds : it goes back to
         // storage. Compared to the stored copy merged with itself, the result settles once both agree

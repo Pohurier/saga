@@ -65,9 +65,20 @@ self.addEventListener("install", (e) => { e.waitUntil(installer()); });
 self.addEventListener("activate", (e) => { e.waitUntil(activer()); });
 
 
+// One adoption at a time : 2 navigations getting 2 builds during a publication would each
+// purge the other's bundles. Queued, the last one wins whole
+let file = Promise.resolve();
+
+function adopter(html)
+{
+    const suite = file.then(() => { return adopterSeul(html); });
+    file = suite.catch(() => { return undefined; });
+    return suite;
+}
+
 // New bundles first, then the page, old bundles last : a cut halfway leave the
 // previous version whole (démarrage hors ligne)
-async function adopter(html)
+async function adopterSeul(html)
 {
     const cache = await caches.open(CACHE);
     const actuels = assetsDe(html);
