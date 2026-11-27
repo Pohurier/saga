@@ -1,8 +1,10 @@
 // Offline cache - network first for the page, cache first for hashed assets
 // The page is precached at install with every asset it links : an app
 // installed then opened offline at once still starts
+// The scope is part of the name : 2 installs of Saga on one origin (/a/ and /b/) never purge each other
 const PREFIXE = "saga-";
-const CACHE = (PREFIXE + "v3");
+const VERSION = "v4";
+const CACHE = `${PREFIXE}${VERSION}-${self.registration.scope}`;
 const COQUILLE = ["./", "manifest.webmanifest", "icone.svg", "icone-192.png", "icone-512.png"];
 
 
@@ -35,24 +37,22 @@ async function precacher()
 }
 
 
+// A failed precache fails the install : the browser keeps the previous worker and its whole
+// cache, and tries again at the next visit. Taking over half-filled would delete the last working copy
 async function installer()
 {
-    // A failed precache must not block the update, the fetch handler fills the gaps
-    try
-    {
-        await precacher();
-    }
-    catch (err)
-    {
-        console.warn("Saga : précache incomplet, la page se remplira au fil des requêtes", err);
-    }
+    await precacher();
     await self.skipWaiting();
 }
 
-// Caches of older versions of this worker go. Another app on the same origin is left alone
+// Caches of older versions of this same install go. Other apps and other scopes are left alone
 async function activer()
 {
-    const anciens = (await caches.keys()).filter((k) => { return k.startsWith(PREFIXE) && k !== CACHE; });
+    const anciens = (await caches.keys()).filter((k) =>
+    {
+        const ancienNom = /^saga-v\d+$/.test(k);
+        return k !== CACHE && (ancienNom || (k.startsWith(PREFIXE) && k.endsWith(`-${self.registration.scope}`)));
+    });
     await Promise.all(anciens.map((k) => { return caches.delete(k); }));
     await self.clients.claim();
 }

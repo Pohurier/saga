@@ -1,6 +1,6 @@
 // Merge of 2 copies of the state, from 2 devices or 2 tabs of the same one
 import type { Entree, Etat, Jour, Pesee, PeseeRetiree, Projet, Revision, Saga } from "./types";
-import { rebaremer } from "./regles";
+import { rebaremer, replafonnerOr } from "./regles";
 
 // Union by id, deletions travel as tombstones, keyd records keep the preferred copy
 function unionId<T extends { id: string }>(a: T[], b: T[], morts: Set<string>,
@@ -58,6 +58,27 @@ function plusRecent(x: Projet, y: Projet): Projet
         }
     }
     return fx >= fy ? x : y;
+}
+
+
+// Take title and closing from the newest copy and merge steps one by one because a step
+// ticked on each device stays ticked on both. A step never touched counts as the oldest, a tie
+// goes to the newest project copy
+function fusionProjet(x: Projet, y: Projet): Projet
+{
+    const tete = plusRecent(x, y);
+    const etapes = new Map(x.etapes.map((e) => { return [e.id, e]; }));
+    for (const e of y.etapes)
+    {
+        const ici = etapes.get(e.id);
+        const ay = e.maj ?? 0;
+        const ax = ici?.maj ?? 0;
+        if (!ici || ay > ax || (ay === ax && tete === y))
+        {
+            etapes.set(e.id, e);
+        }
+    }
+    return { ...tete, etapes: [...etapes.values()] };
 }
 
 
@@ -162,8 +183,16 @@ function joursCroises(local: Etat, distant: Etat): Jour[]
         }
     }
     const jours = new Set<Jour>();
+    const parId = new Map(local.entrees.map((e) => { return [e.id, e]; }));
     for (const e of distant.entrees)
     {
+        // The same line scored differently on each side : one copy was capped by an earlier
+        // merge, the other not yet. The day is scored again whichever side merges
+        const autre = parId.get(e.id);
+        if (autre && (autre.xp !== e.xp || autre.or !== e.or || autre.gainEcran !== e.gainEcran))
+        {
+            jours.add(e.date);
+        }
         if (!ici.has(e.id) && seulsIci.has(e.date)) 
         {
             jours.add(e.date);
@@ -224,7 +253,7 @@ export function fusionner(local: Etat, distant: Etat): Etat
         mensurations: unionDate(local.mensurations, distant.mensurations),
         modes: unionId(local.modes, distant.modes, morts, plusNeuf),
         // Keep the last edited copy - a step unticked or renamed must not come back
-        projets: unionId(local.projets, distant.projets, morts, plusRecent),
+        projets: unionId(local.projets, distant.projets, morts, fusionProjet),
         plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
         recompenses: unionId(local.recompenses, distant.recompenses, morts),
         achats: unionId(local.achats, distant.achats, morts),
@@ -237,9 +266,27 @@ export function fusionner(local: Etat, distant: Etat): Etat
         supprimes: [...morts],
         creeLe: local.creeLe < distant.creeLe ? local.creeLe : distant.creeLe,
     };
+    const mois = new Set<string>();
     for (const j of joursCroises(local, distant))
     {
         fusion = rebaremer(fusion, j);
+        mois.add(j.slice(0, 7));
+    }
+    // Enforce the monthly gold ceiling when 2 devices each fill part of it on different days
+    const ici = new Set(local.entrees.map((e) => { return e.id; }));
+    const labas = new Set(distant.entrees.map((e) => { return e.id; }));
+    const moisIci = new Set(local.entrees.filter((e) => { return !labas.has(e.id); }).map((e) => { return e.date.slice(0,
+        7); }));
+    for (const e of distant.entrees)
+    {
+        if (!ici.has(e.id) && moisIci.has(e.date.slice(0, 7)))
+        {
+            mois.add(e.date.slice(0, 7));
+        }
+    }
+    for (const m of mois)
+    {
+        fusion = replafonnerOr(fusion, m);
     }
     return fusion;
 }

@@ -211,7 +211,8 @@ export function enregistrer(etat: Etat, b: Brouillon, hasard: () => number = Mat
         e.cle === r.cle; });
     if (r && r.type === "bonus" && !dejaAccorde)
     {
-        out.push(finaliser(etat, r, XP.rattrapage));
+        // Its gold counts after the main line's, the monthly ceiling sees both
+        out.push(finaliser({ ...etat, entrees: [...etat.entrees, principale] }, r, XP.rattrapage));
         messages.push(`+${XP.rattrapage} XP : jamais deux fois de suite`);
     }
     const s = surprise({ ...etat, entrees: [...etat.entrees, ...out] }, b, hasard);
@@ -248,6 +249,32 @@ export function rebaremer(etat: Etat, j: Jour): Etat
             refaites.set(e.id, neuve);
         }
         cours = { ...cours, entrees: [...cours.entrees, neuve] };
+    }
+    if (!refaites.size)
+    {
+        return etat;
+    }
+    return { ...etat, entrees: etat.entrees.map((e) => { return refaites.get(e.id) ?? e; }) };
+}
+
+
+// The gold of a month walked again in order after a merge : 2 devices that each filled
+// half the ceiling end on it, not above. The XP stays, only the gold above the ceiling goes
+export function replafonnerOr(etat: Etat, m: string): Etat
+{
+    const r = reglages(etat);
+    const duMois = etat.entrees.filter((e) => { return mois(e.date) === m; });
+    duMois.sort((a, b) => { return (a.date + a.heure + a.id).localeCompare(b.date + b.heure + b.id); });
+    let cumul = 0;
+    const refaites = new Map<string, Entree>();
+    for (const e of duMois)
+    {
+        const or = Math.max(0, Math.min(e.or, r.plafondOrMois - cumul));
+        cumul += or;
+        if (or !== e.or)
+        {
+            refaites.set(e.id, { ...e, or });
+        }
     }
     if (!refaites.size)
     {

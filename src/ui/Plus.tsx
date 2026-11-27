@@ -165,7 +165,13 @@ function Synchro()
     // The time of the last sync stays with the device, the form never holds it
     const enregistrer = () =>
     {
-        muter((e) => { return { ...e, sync: { ...v, derniere: e.sync?.derniere } }; },
+        // A new destination receives the whole history : the exported flags described the old one
+        muter((e) =>
+        {
+            const ailleurs = e.sync?.depot !== v.depot || e.sync?.cheminCsv !== v.cheminCsv;
+            const pesees = ailleurs ? e.pesees.map((p) => { return { ...p, exportee: false }; }) : e.pesees;
+            return { ...e, pesees, sync: { ...v, derniere: e.sync?.derniere } };
+        },
               ["Réglages de synchro enregistrés"]);
         synchroniserMaintenant();
     };

@@ -6,7 +6,7 @@ import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
-import { completerCsv, lireCsv, synchroniser, urlApi } from "../src/core/sync";
+import { completerCsv, lireCsv, synchroniser, urlApi, urlDepot } from "../src/core/sync";
 import { ajouterJours, lundi } from "../src/core/dates";
 import { SUCCES } from "../src/core/succes";
 
@@ -524,11 +524,12 @@ function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
     return { ecritures, appel };
 }
 
+const JETON = "ghp_JETON_DE_TEST_31337";
 const ENTETE = "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
 
 function etatSynchro(): Etat
 {
-    return { ...etatVide("2026-11-20"), sync: { jeton: "j", depot: "compte/donnees", branche: "main",
+    return { ...etatVide("2026-11-20"), sync: { jeton: JETON, depot: "compte/donnees", branche: "main",
         cheminEtat: "data/saga_etat.json", cheminCsv: "data/journal_quotidien.csv" } };
 }
 
@@ -567,12 +568,38 @@ describe("sync round trip", () =>
         expect(r.etat.peseesRetirees!.every((x) => { return x.horsCsv; })).toBe(true);
     });
 
-    it("never pushes the token", async () =>
+    it("never pushes the token, under any field name", async () =>
+    {
+        const g = fauxGithub(true, { "data/journal_quotidien.csv": { texte: `${ENTETE}\n`, sha: "c1" } });
+        await synchroniser({ ...etatSynchro(), pesees: [{ date: "2026-11-25", poids: 98, maj: 1 }] });
+        expect(g.ecritures.length).toBeGreaterThan(1);
+        for (const w of g.ecritures)
+        {
+            expect(w.texte).not.toContain(JETON);
+        }
+    });
+
+    it("never leaves the checked repository through a path", async () =>
     {
         const g = fauxGithub(true, {});
-        await synchroniser(etatSynchro());
-        const pousse = g.ecritures.find((x) => { return x.chemin === "data/saga_etat.json"; })!.texte;
-        expect(pousse).not.toContain("jeton");
+        const e = { ...etatSynchro(), sync: { ...etatSynchro().sync!,
+            cheminEtat: "../../../../repos/compte/public/contents/fuite.json" } };
+        await expect(synchroniser(e)).rejects.toThrow(/Chemin refusé/);
+        expect(g.ecritures).toHaveLength(0);
+        expect(() => { return urlDepot({ ...e.sync!, depot: "compte/../autre" }); }).toThrow(/Dépôt invalide/);
+        // A sibling repository whose name starts like the checked one
+        expect(() => { return urlDepot(e.sync!, "../../donnees-public/contents/x.json"); }).toThrow(/Chemin refusé/);
+    });
+
+    it("keeps the handwritten mark of a corrected line, which stays protected", async () =>
+    {
+        const csv0 = `${ENTETE}\n2026-11-24,70.7,,,,,,,sure\n`;
+        const g = fauxGithub(true, { "data/journal_quotidien.csv": { texte: csv0, sha: "c1" } });
+        const r = await synchroniser({ ...etatSynchro(), pesees: [{ date: "2026-11-24", poids: 98.2, maj: 2 }] });
+        const ecrit = () => { return g.ecritures.filter((x) => { return x.chemin.endsWith(".csv"); }).at(-1)!.texte; };
+        expect(ecrit()).toContain("2026-11-24,98.2,,,,,,,sure");
+        await synchroniser({ ...r.etat, pesees: [], peseesRetirees: [{ date: "2026-11-24", maj: 9 }] });
+        expect(ecrit()).toContain("2026-11-24,98.2");
     });
 });
 
@@ -770,5 +797,102 @@ describe("trend band and punctuality", () =>
         }
         const foyer = SUCCES.find((s) => { return s.id === "foyer-20"; })!;
         expect(foyer.test(e, "2026-11-30")).toBe(false);
+    });
+});
+
+
+describe("lines read back, caps across merges and overlapping modes", () =>
+{
+    const base = etatVide("2026-11-20");
+
+    it("drops lines missing what their kind needs, and impossible days", () =>
+    {
+        const lignes = [
+            { id: "a", type: "tache", date: "2026-11-02", minutes: 10 },
+            { id: "b", type: "plaisir", date: "2026-11-02", plaisir: "pizza" },
+            { id: "c", type: "tache", date: "2026-11-02", minutes: 10, quoi: "toString" },
+            { id: "d", type: "inconnu", date: "2026-11-02" },
+            { id: "e", type: "yeux", date: "2027-02-31" },
+            { id: "f", type: "tache", date: "2026-11-02", minutes: 10, quoi: "menage" },
+        ];
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: lignes }), "2026-11-30");
+        expect(champ(e.entrees, "id")).toEqual(["f"]);
+        expect(reglageValide("dateCible", "2027-02-31")).toBe(false);
+    });
+
+    it("refuses weights no scale gives, from the csv as from a backup", () =>
+    {
+        expect(lireCsv("2026-11-24,1e300,,,,,,,sure\n2026-11-25,98.2,,,,,,,sure\n")).toHaveLength(1);
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: [],
+            pesees: [{ date: "2026-11-24", poids: 1e300, maj: 1 }] }), "2026-11-30");
+        expect(e.pesees).toEqual([]);
+    });
+
+    it("keeps the steps ticked on each device", () =>
+    {
+        const p = { id: "p", titre: "Article", domaine: "forge" as const, maj: 1,
+                    etapes: [{ id: "s1", titre: "Intro" }, { id: "s2", titre: "Fin" }] };
+        const a = { ...p, maj: 2, etapes: [{ id: "s1", titre: "Intro", faite: "2026-12-01", maj: 2 }, p.etapes[1]] };
+        const b = { ...p, maj: 3, etapes: [p.etapes[0], { id: "s2", titre: "Fin", faite: "2026-12-02", maj: 3 }] };
+        for (const m of [fusionner({ ...base, projets: [a] }, { ...base, projets: [b] }),
+                         fusionner({ ...base, projets: [b] }, { ...base, projets: [a] })])
+        {
+            expect(m.projets[0].etapes.map((s) => { return s.faite; })).toEqual(["2026-12-01", "2026-12-02"]);
+        }
+    });
+
+    it("holds the sport cap through a second merge, from either side", () =>
+    {
+        const j = "2026-11-25";
+        const a = noter(base, { type: "sport", date: j, activite: "salle", minutes: 80, difficulte: "intense",
+                               heure: "08:00" });
+        const b = noter(base, { type: "sport", date: j, activite: "natation", minutes: 80, difficulte: "intense",
+                                heure: "18:00" });
+        const premiere = fusionner(a, b);
+        for (const f of [fusionner(b, premiere), fusionner(a, premiere), fusionner(premiere, b)])
+        {
+            expect(champ(f.entrees, "xp")).toEqual([120, 0]);
+        }
+    });
+
+    it("keeps the monthly gold ceiling, alone and across devices", () =>
+    {
+        let e: Etat = { ...etatVide("2026-11-20"), reglages: { plafondOrMois: 5 } };
+        e = noter(e, { type: "pesee", date: "2026-11-23" });
+        e = noter(e, { type: "yeux", date: "2026-11-23" });
+        e = noter(e, { type: "pesee", date: "2026-11-25" });
+        let or = 0;
+        for (const x of e.entrees)
+        {
+            or += x.or;
+        }
+        expect(or).toBeLessThanOrEqual(5);
+        const r: Etat = { ...base, reglages: { plafondOrMois: 50 } };
+        const a = noter(r, { type: "sport", date: "2026-11-21", activite: "salle", minutes: 100,
+                            difficulte: "moderee" });
+        const b = noter(r, { type: "sport", date: "2026-11-22", activite: "salle", minutes: 100,
+                            difficulte: "moderee" });
+        let total = 0;
+        for (const x of fusionner(a, b).entrees)
+        {
+            total += x.or;
+        }
+        expect(total).toBe(50);
+    });
+
+    it("picks the same mode on every device when two overlap", () =>
+    {
+        const v = { id: "v", mode: "voyage" as const, debut: "2026-11-20", fin: "2026-11-30", planifie: false, maj: 1 };
+        const m = { id: "m", mode: "malade" as const, debut: "2026-11-24", fin: "2026-11-26", planifie: false, maj: 2 };
+        const un = fusionner({ ...base, modes: [v] }, { ...base, modes: [m] });
+        const deux = fusionner({ ...base, modes: [m] }, { ...base, modes: [v] });
+        expect(modeDu(un, "2026-11-25")).toBe("malade");
+        expect(modeDu(deux, "2026-11-25")).toBe("malade");
+    });
+
+    it("still shows the current week when the clock is before the creation day", () =>
+    {
+        const s = series(etatVide("2026-11-30"), "2026-11-29");
+        expect(s[0].courante).toBeDefined();
     });
 });

@@ -136,6 +136,61 @@ describe("store", () =>
         s.noter({ type: "etape", date: jour, projet: "p", etape: "s" });
         const ligne = s.lireEtat().entrees.find((x) => { return x.type === "etape"; })!;
         s.supprimer(ligne.id);
-        expect(s.lireEtat().projets[0].etapes).toEqual([{ id: "s", titre: "Intro" }]);
+        const etape = s.lireEtat().projets[0].etapes[0];
+        expect("faite" in etape).toBe(false);
+        expect(etape.titre).toBe("Intro");
+    });
+
+    it("merges another tab's lines into any change, not only a new journal line", async () =>
+    {
+        const m = stockage({});
+        const s = await magasin();
+        s.noter({ type: "yeux", date: jour });
+        const b = JSON.parse(m.get(CLE)!);
+        b.entrees.push({ id: "zz-b", type: "dehors", minutes: 30, date: jour, heure: "07:00", xp: 0, or: 0,
+                         gainEcran: 0, domaine: "esprit" });
+        m.set(CLE, JSON.stringify(b));
+        s.muter((x) => { return { ...x, reglages: { ecranBase: 30 }, reglagesMaj: 1 }; });
+        const ecrit = JSON.parse(m.get(CLE)!);
+        expect(ecrit.entrees.some((x: { id: string }) => { return x.id === "zz-b"; })).toBe(true);
+    });
+
+    it("counts a chore against the minutes another tab just recorded", async () =>
+    {
+        const m = stockage({});
+        const s = await magasin();
+        s.noter({ type: "yeux", date: jour });
+        // Tab B records 10 minutes of chores behind this tab's back
+        const b = JSON.parse(m.get(CLE)!);
+        b.entrees.push({ id: "zz-b", type: "tache", quoi: "menage", minutes: 10, date: jour, heure: "07:00", xp: 10,
+                         or: 5, gainEcran: 10, domaine: "foyer" });
+        m.set(CLE, JSON.stringify(b));
+        s.noter({ type: "tache", date: jour, quoi: "menage", minutes: 10, heure: "09:00" });
+        const ici = s.lireEtat().entrees.find((e) => { return e.type === "tache" && e.id !== "zz-b"; })!;
+        expect([ici.xp, ici.gainEcran]).toEqual([0, 0]);
+    });
+
+    it("opens again a closed project whose step line is deleted, without its closing reward", async () =>
+    {
+        const e = { ...etatVide(jour), projets: [{ id: "p", titre: "Article", domaine: "forge" as const, clos: jour,
+                                                   etapes: [{ id: "s", titre: "Intro", faite: jour }] }] };
+        stockage({ [CLE]: JSON.stringify(e) });
+        const s = await magasin();
+        s.noter({ type: "etape", date: jour, projet: "p", etape: "s" });
+        s.noter({ type: "projet_clos", date: jour, projet: "p" });
+        s.supprimer(s.lireEtat().entrees.find((x) => { return x.type === "etape"; })!.id);
+        expect(s.lireEtat().projets[0].clos).toBeUndefined();
+        expect(s.lireEtat().entrees.some((x) => { return x.type === "projet_clos"; })).toBe(false);
+    });
+
+    it("never lets an old tab overwrite the state of a newer version", async () =>
+    {
+        const m = stockage({});
+        const s = await magasin();
+        s.noter({ type: "yeux", date: jour });
+        const futur = JSON.stringify({ version: 2, entrees: [] });
+        m.set(CLE, futur);
+        s.noter({ type: "yeux", date: jour });
+        expect(m.get(CLE)).toBe(futur);
     });
 });

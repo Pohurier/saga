@@ -4,6 +4,7 @@
 import type { Etat, Pesee, SyncGithub } from "./types";
 import { etatDepuis } from "./etat";
 import { fusionner } from "./fusion";
+import { POIDS_MAX, POIDS_MIN } from "../config";
 
 
 // The token travels to this host only, a repository or a path typed by the user can't redirect it
@@ -49,9 +50,39 @@ function entetes(s: SyncGithub): HeadersInit
 }
 
 
+// Validate the repo path against traversal because "../" in a typed path could
+// escape to another repository. Each segment is checked then encoded on its own
+export function urlDepot(s: SyncGithub, chemin?: string, ref?: string): string
+{
+    if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s.depot) || s.depot.split("/")[1].startsWith("."))
+    {
+        throw new Error(`Dépôt invalide : ${s.depot}. Écris-le sous la forme compte/nom.`);
+    }
+    let p = `/repos/${s.depot}`;
+    if (chemin !== undefined)
+    {
+        const segments = chemin.split("/");
+        if (segments.some((x) => { return x === "" || x === "." || x === ".."; }))
+        {
+            throw new Error(`Chemin refusé : ${chemin}. Donne un chemin dans le dépôt, sans "..", ni "/" au début.`);
+        }
+        p += "/contents/" + segments.map(encodeURIComponent).join("/");
+    }
+    const url = urlApi(p + (ref ? `?ref=${encodeURIComponent(ref)}` : ""));
+    // Require exact match or trailing "/" to reject siblings like compte/donnees-public
+    const base = `/repos/${s.depot}`;
+    const pn = new URL(url).pathname;
+    if (pn !== base && !pn.startsWith(base + "/"))
+    {
+        throw new Error(`Chemin refusé : ${chemin}`);
+    }
+    return url;
+}
+
+
 async function lire(s: SyncGithub, chemin: string): Promise<Fichier | null>
 {
-    const url = urlApi(`/repos/${s.depot}/contents/${chemin}?ref=${encodeURIComponent(s.branche)}`);
+    const url = urlDepot(s, chemin, s.branche);
     const r = await fetch(url, { headers: entetes(s), cache: "no-store" });
     if (r.status === 404)
     {
@@ -85,7 +116,7 @@ async function lire(s: SyncGithub, chemin: string): Promise<Fichier | null>
 // Personal data never goes to a public repository, even one typed by mistake
 async function verifierPrive(s: SyncGithub)
 {
-    const r = await fetch(urlApi(`/repos/${s.depot}`), { headers: entetes(s), cache: "no-store" });
+    const r = await fetch(urlDepot(s), { headers: entetes(s), cache: "no-store" });
     if (!r.ok)
     {
         throw new Error(`Dépôt ${s.depot} : ${r.status}. Vérifie son nom et les droits du jeton.`);
@@ -100,7 +131,7 @@ async function verifierPrive(s: SyncGithub)
 
 async function ecrire(s: SyncGithub, chemin: string, contenu: string, sha: string | undefined, message: string)
 {
-    const r = await fetch(urlApi(`/repos/${s.depot}/contents/${chemin}`), {
+    const r = await fetch(urlDepot(s, chemin), {
         method: "PUT",
         headers: entetes(s),
         body: JSON.stringify({ message, content: b64encode(contenu), sha, branch: s.branche }),
@@ -126,10 +157,10 @@ function lignesDe(csv: string): string[]
 }  
 
 // One line of data/journal_quotidien.csv, same columns as the handwritten notebook
-export function ligneCsv(p: Pesee, objectif05 = "", objectif10 = ""): string
+export function ligneCsv(p: Pesee, objectif05 = "", objectif10 = "", saisie = "appli"): string
 {
     return [p.date, f1(p.poids), f1(p.fat), f1(p.eau), f1(p.muscles), f1(p.os), objectif05, objectif10,
-            "appli"].join(",");
+            saisie].join(",");
 }
 
 
@@ -164,7 +195,8 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
         if (p && !vues.has(c[0]))
         {
             vues.add(c[0]);
-            const neuve = ligneCsv(p, c[6] ?? "", c[7] ?? "");
+            // A handwritten line stays handwritten once corrected, never removable afterwards
+            const neuve = ligneCsv(p, c[6] ?? "", c[7] ?? "", (c[8] ?? "").trim() || "appli");
             const corrigee = mesures(neuve) !== mesures(l);
             gardees.push(corrigee ? neuve : l);
             if (corrigee)
@@ -276,7 +308,7 @@ export function lireCsv(csv: string): Pesee[]
         const c = l.split(",");
         const p = { date: c[0], poids: Number(c[1]), fat: n(c[2]), eau: n(c[3]), muscles: n(c[4]), os: n(c[5]),
                     maj: 0, exportee: true };
-        if (Number.isFinite(p.poids) && p.poids > 0)
+        if (Number.isFinite(p.poids) && p.poids >= POIDS_MIN && p.poids <= POIDS_MAX)
         {
             pesees.push(p);
         }

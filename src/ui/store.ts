@@ -17,7 +17,7 @@ let bloque = false;             // Storage holds a state that can't be read nor 
 let alerte: string | null = null;
 
 
-// Back up an unreadable state under a separate key before overwriting anything
+// Save an unreadable state under a separate key before overwriting anything
 // and if even that fails nothing is writen at all
 function charger(): Etat
 {
@@ -107,8 +107,16 @@ function rafraichir(): boolean
     }   
     catch (err)
     {
-        // Another tab running a newer version wrote it : this one keep its own copy
+        // Another tab running a newer version wrote it : it's set aside and this tab stops
+        // writing, an old version must never overwrite a newer state
         console.warn("Saga : état d'un autre onglet illisible", err);
+        bloque = true;
+        try
+        {
+            localStorage.setItem(`${CLE}-illisible-${Date.now()}`, brut);
+        }
+        catch { /* the original stays under its key, nothing will overwrite it now */ }
+        toast("Une version plus récente de Saga est ouverte ailleurs : recharge cette page.", 20000);
         return false;
     }
 }
@@ -193,7 +201,16 @@ export async function synchroniserMaintenant(manuelle = false): Promise<void>
         return;
     }
     if (enCours) { if (manuelle) toast("Synchronisation déjà en cours"); return; }
-    if (!navigator.onLine) { if (manuelle) toast("Hors ligne : la synchro se fera au retour du réseau"); return; }
+    if (!navigator.onLine)
+    {
+        // The "online" event will send it, even after an opening made offline
+        enAttente = true;
+        if (manuelle)
+        {
+            toast("Hors ligne : la synchro se fera au retour du réseau");
+        }
+        return;
+    }
     enCours = true;
     enAttente = false;
     clearTimeout(minuterie);
@@ -291,6 +308,8 @@ export function useToasts()
 
 export function noter(b: Brouillon)
 {
+    // Points are counted against what the other tabs already recorded
+    rafraichir();
     const r = enregistrer(etat, b);
     let gain = 0;
     let ecran = 0;
@@ -354,9 +373,21 @@ export function supprimer(id: string)
                 {
                     return { ...p, clos: undefined, maj: Date.now() };
                 }
-                const etapes = p.etapes.map((s) => { return s.id === ligne.etape ? { id: s.id, titre: s.titre } : s; });
-                return { ...p, etapes, maj: Date.now() };
+                const etapes = p.etapes.map((s) =>
+                {
+                    return s.id === ligne.etape ? { id: s.id, titre: s.titre, maj: Date.now() } : s;
+                });
+                // Open a closed project again when a step is undone and drop its closing reward
+                return { ...p, etapes, clos: undefined, maj: Date.now() };
             }) };
+        }
+        if (ligne.type === "etape")
+        {
+            const clotures = suite.entrees.filter((x) => { return x.type === "projet_clos" &&
+                                                          x.projet === ligne.projet; })
+                .map((x) => { return x.id; });
+            suite = { ...suite, entrees: suite.entrees.filter((x) => { return !clotures.includes(x.id); }),
+                      supprimes: [...suite.supprimes, ...clotures] };
         }
         return rebaremer(suite, ligne.date);
     }, ["Supprimé"]);
