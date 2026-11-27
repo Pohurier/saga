@@ -1,7 +1,7 @@
 // Entry forms shown in bottom sheets. Each one is meant to take 2 taps
 import { useState } from "preact/hooks";
 import type { Activite, Difficulte, Jour, TacheJour } from "../core/types";
-import { ACTIVITES, DIFFICULTES, TACHES, XP } from "../config";
+import { ACTIVITES, DIFFICULTES, POIDS_MAX, POIDS_MIN, TACHES, XP } from "../config";
 import { noter, sauverMensuration, sauverPesee, useEtat } from "./store";
 import { budget, catalogue } from "../core/bilan";
 import { minutesTache } from "../core/regles";
@@ -30,7 +30,8 @@ export function FormPesee({ date, fini }: { date: Jour; fini: () => void })
     // A percentage is empty or between 0 and 100, like the weight it can't be a typo
     const pourcent = (s: string) => { const x = nombre(s); return s.trim() === "" || (x !== undefined && x >= 0 && x <=
         100); };
-    const ok = poids !== undefined && poids > 30 && poids < 250
+    // Match the file parser weight bounds to keep form and import validation consistent
+    const ok = poids !== undefined && poids >= POIDS_MIN && poids <= POIDS_MAX
         && pourcent(v.fat) && pourcent(v.eau) && pourcent(v.muscles) && pourcent(v.os);
     const champ = (k: keyof typeof v, label: string) =>
     {

@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { Entree, Etape, Etat, Projet } from "../core/types";
 import { aujour, muter, noter, useEtat } from "./store";
 import { duJour } from "../core/regles";
+import { accorde } from "../core/bilan";
 import { nouvelId } from "../core/etat";
 import { ajouterJours, joursDe, lundi, joli, versJour } from "../core/dates";
 import { XP } from "../config";
@@ -98,7 +99,8 @@ function Pomodoro()
                 </div>
             ) : aConfirmer ? (
                 <div class="minuteur">
-                    <p>Pomodoro terminé. Tu es restée concentrée sur la tâche ?</p>
+                    <p>Pomodoro terminé. Tu es {accorde(etat, { f: "restée concentrée",
+                                                               m: "resté concentré" })} sur la tâche ?</p>
                     <div class="grille-choix">
                         <button type="button" class="principal" onClick={() => { repondre(true); }}>
                             Oui, noter
@@ -352,7 +354,7 @@ function Ponctualite()
                     </div>
                 ); })}
             </div>
-            <p class="aide">{faits}/5 cette semaine. 4 jours sur 5 font une semaine réussie (+{XP.ponctuelSemaine} XP), pas besoin d'être parfaite.</p>
+            <p class="aide">{faits}/5 cette semaine. 4 jours sur 5 font une semaine réussie (+{XP.ponctuelSemaine} XP), pas besoin d'être {accorde(etat, { f: "parfaite", m: "parfait" })}.</p>
             {!duJour(etat, j, "ponctuel").length && (
                 <button type="button" class="secondaire" onClick={() => noter({ type: "ponctuel",
                     date: j })}>Arrivée à l'heure aujourd'hui</button>

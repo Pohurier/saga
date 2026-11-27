@@ -37,11 +37,13 @@ export function Corps()
     const p14 = pente(etat.pesees, ceJour, 14);
     const p28 = pente(etat.pesees, ceJour, 28, 10);
     const z = zone(p14);
-    const joursJuin = ecartJours(ceJour, parametres.dateCible);
-    const requis = m7 !== null && joursJuin > 0 ? ((parametres.poidsCible - m7) / joursJuin) * 7 : null;
+    // The target is the profile's own, absent until it sets one
+    const cible = parametres.poidsCible;
+    const jours = parametres.dateCible ? ecartJours(ceJour, parametres.dateCible) : 0;
+    const requis = m7 !== null && cible !== null && jours > 0 ? ((cible - m7) / jours) * 7 : null;
     // Only project a straight trend line while weight is going down because stretching
     // a short rise over 7 months would be both wrong and discouraging
-    const proj = m7 !== null && p28 !== null && p28 < 0 && joursJuin > 0 ? projection(m7, p28, joursJuin) : null;
+    const proj = m7 !== null && p28 !== null && p28 < 0 && jours > 0 ? projection(m7, p28, jours) : null;
     const budgetSemaine = budget(etat, ceJour);
     const mens = [...etat.mensurations].reverse().slice(0, 6);
 
@@ -50,7 +52,7 @@ export function Corps()
             <Carte titre="Poids" rune="ᚢ" action={<BoutonIcone nom="plus" label="Noter la pesée" onClick={() => setOuvert("pesee")} />}>
                 <Choix valeur={periode} onChange={setPeriode}
                        options={[{ v: 28, l: "4 sem." }, { v: 90, l: "3 mois" }, { v: 365, l: "1 an" }]} />
-                <Graphique pesees={etat.pesees} jours={periode} cible={parametres.poidsCible} />
+                <Graphique pesees={etat.pesees} jours={periode} cible={cible ?? undefined} />
                 <div class="chiffres">
                     <div><span class="grand-chiffre">{m7 !== null ? fr1(m7) : "-"}</span><span>moyenne 7 j (kg)</span></div>
                     <div>
@@ -62,16 +64,22 @@ export function Corps()
                 <p class="aide">Une pesée isolée ne dit rien (+/-0,45 kg de bruit). Seules la moyenne et la pente comptent.</p>
             </Carte>
 
-            <Carte titre="Cap sur juin" rune="ᛏ">
-                <p>
-                    Cible du {joli(parametres.dateCible)} : <strong>{fr1(parametres.poidsCible)} kg</strong>,
-                    {" "}puis {fr1(parametres.poidsCibleLong)} kg à long terme.
-                </p>
+            <Carte titre="Objectif" rune="ᛏ">
+                {cible === null || !parametres.dateCible ? (
+                    <p class="aide">Aucune cible. Choisis un poids et une date dans l'onglet Plus, si tu le souhaites.</p>
+                ) : (
+                    <p>
+                        Cible du {joli(parametres.dateCible)} : <strong>{fr1(cible)} kg</strong>
+                        {parametres.poidsCibleLong !== null ? `, puis ${fr1(parametres.poidsCibleLong)} kg à long terme` : ""}.
+                    </p>
+                )}
                 {requis !== null && (
-                    <p class="aide">Rythme nécessaire : {fr1(-requis)} kg/sem pendant {Math.round(joursJuin /
+                    <p class="aide">Rythme nécessaire : {fr1(-requis)} kg/sem pendant {Math.round(jours /
                         7)} semaines.</p>
                 )}
-                {proj !== null && <p class="aide">Au rythme des 4 dernières semaines : environ {fr1(proj)} kg en juin.</p>}
+                {proj !== null && parametres.dateCible && (
+                    <p class="aide">Au rythme des 4 dernières semaines : environ {fr1(proj)} kg le {joli(parametres.dateCible)}.</p>
+                )}
                 <p class="aide">
                     Prendre du muscle fait monter la balance. Le tour de taille et les défis "forme"
                     (randonnée longue, séances de salle) racontent la vraie progression.
