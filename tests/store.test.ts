@@ -49,18 +49,28 @@ describe("store", () =>
 
     it("sets an unreadable backup aside before writing anything", async () =>
     {
-        const futur = JSON.stringify({ version: 2, entrees: [{ id: "x" }], pesees: [{ date: jour, poids: 90 }] });
-        const m = stockage({ [CLE]: futur });
+        const casse = '{"version": 1, "entrees": [{"id": "x"';
+        const m = stockage({ [CLE]: casse });
         const s = await magasin();
         s.noter({ type: "yeux", date: jour });
         const cote = [...m.keys()].find((k) => { return k.startsWith(`${CLE}-illisible-`); });
         expect(cote).toBeDefined();
-        expect(m.get(cote!)).toBe(futur);
+        expect(m.get(cote!)).toBe(casse);
+    });
+
+    it("leaves a newer version's state in place and writes nothing over it", async () =>
+    {
+        const futur = JSON.stringify({ version: 2, entrees: [{ id: "x" }], pesees: [{ date: jour, poids: 90 }] });
+        const m = stockage({ [CLE]: futur });
+        const s = await magasin();
+        s.noter({ type: "yeux", date: jour });
+        expect(m.get(CLE)).toBe(futur);
+        expect([...m.keys()]).toEqual([CLE]);
     });
 
     it("writes nothing at all when the unreadable backup can't be set aside", async () =>
     {
-        const futur = JSON.stringify({ version: 2, entrees: [] });
+        const futur = '{"version": 1, "entrees": [';
         const m = stockage({ [CLE]: futur }, true);
         const s = await magasin();
         s.noter({ type: "yeux", date: jour });

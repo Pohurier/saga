@@ -2,7 +2,7 @@
 // that depend on time passing (weekly trend, punctuality week, weight milestones
 // comeback quests) and unlocks achievements. Idempotent : each bonus has a key
 import type { Entree, Etat, Jour, Quete, Revision } from "./types";
-import { BUDGET_MIN_PLANCHER, PALIERS_POIDS, XP } from "../config";
+import { BUDGET_MAX, BUDGET_MIN_PLANCHER, PALIERS_POIDS, XP } from "../config";
 import { ajouterJours, lundi, ouvre } from "./dates";
 import { jourNormal, modeDu, nouvelId } from "./etat";
 import { finaliser } from "./regles";
@@ -245,6 +245,8 @@ export function propositionRevision(etat: Etat, aujour: Jour): Revision | null
         default:
             raison = "Pas assez de pesées sur la saga : le budget reste le même";
     }
-    plancher = Math.max(BUDGET_MIN_PLANCHER, plancher);
+    // Clamp proposal to BUDGET_MAX because a backup reload caps at 20 anyway
+    plancher = Math.min(BUDGET_MAX, Math.max(BUDGET_MIN_PLANCHER, plancher));
+    plafond = Math.min(BUDGET_MAX, Math.max(plancher, plafond));
     return { date: aujour, plancher, plafond, raison };
 }

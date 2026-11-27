@@ -88,8 +88,9 @@ function fusionProjet(x: Projet, y: Projet): Projet
 }
 
 
-function unionDate<T extends { date: Jour; maj: number }>(a: T[], b: T[], egal: (x: T,
-    y: T) => T = (x) => { return x; }): T[]
+// One record per day, the newest wins. combine sees the winner and the loser of each clash
+function unionDate<T extends { date: Jour; maj: number }>(a: T[], b: T[],
+    combine: (gagnant: T, perdant: T) => T = (g) => { return g; }): T[] 
 {
     const m = new Map<string, T>();
     for (const x of [...a, ...b])
@@ -97,30 +98,40 @@ function unionDate<T extends { date: Jour; maj: number }>(a: T[], b: T[], egal: 
         const deja = m.get(x.date);
         // TODO : 2 devices editing the same weigh-in within one millisecond tie on maj and the
         // local ocpy wins without a look at the values. Rare enough so far, never arbitrated
-        if (!deja || x.maj > deja.maj)
+        if (!deja)
         {
             m.set(x.date, x);
         }
-        else if (x.maj === deja.maj)
+        else 
         {
-            m.set(x.date, egal(deja, x));
+            m.set(x.date, x.maj > deja.maj ? combine(x, deja) : combine(deja, x)); 
         }
     }
     return [...m.values()].sort(parDate);
 }
 
 
-// Same pesée on both sides : sent to the journal by either means sent. A correction
-// holds a newer maj and its own flag
-function memePesee(x: Pesee, y: Pesee): Pesee
+const MESURES = ["poids", "fat", "eau", "muscles", "os"] as const; 
+
+
+// Same values on both sides : the export already made holds. Different values : one copy of
+// the pesée may have reached the csv before its sync failed. The winner go out again and
+// the csv ends on it, rewriting an identical line costs noting
+function memePesee(g: Pesee, p: Pesee): Pesee
 {
-    return x.exportee || !y.exportee ? x : { ...x, exportee: true };
+    const memes = MESURES.every((k) => { return g[k] === p[k]; }); 
+    if (!memes) 
+    {
+        const { exporteeVers: _, ...reste } = g;
+        return reste;
+    }
+    return g.exporteeVers || !p.exporteeVers ? g : { ...g, exporteeVers: p.exporteeVers };
 }
 
 
-function memeRetrait(x: PeseeRetiree, y: PeseeRetiree): PeseeRetiree
+function memeRetrait(g: PeseeRetiree, p: PeseeRetiree): PeseeRetiree
 {
-    return x.horsCsv || !y.horsCsv ? x : { ...x, horsCsv: true };
+    return g.maj !== p.maj || g.horsCsv || !p.horsCsv ? g : { ...g, horsCsv: true }; 
 }
 
 

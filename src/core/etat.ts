@@ -26,6 +26,9 @@ export function etatVide(creeLe: Jour): Etat
     };
 }
 
+// Written by a newer version : valid data this one can't read, never to be overwritten
+export class SauvegardeFuture extends Error {}
+
 type Brut = Record<string, unknown>;
 
 
@@ -100,8 +103,13 @@ const CHAMPS: Record<string, Record<string, (v: unknown) => boolean>> = {
 
 function champsDuType(x: Brut): boolean
 {
-    const attendus = CHAMPS[x.type as string];
-    return attendus !== undefined && Object.entries(attendus).every(([k, ok]) => { return ok(x[k]); });
+    // Own keys only, like DANS : "toString" would find a function on the prototype
+    if (!texte(x.type) || !Object.hasOwn(CHAMPS, x.type))
+    {
+        return false;
+    }
+    const attendus = CHAMPS[x.type];
+    return Object.entries(attendus).every(([k, ok]) => { return ok(x[k]); });
 }
 
 
@@ -113,7 +121,9 @@ function entreeLue(x: Brut): Entree | null
     {
         return null;
     }
-    const e: Brut = { ...x, xp: fini(x.xp), or: Math.max(0, fini(x.or)), gainEcran: fini(x.gainEcran),
+    // The richest real line is worth 120 XP : beyond 1000 it's a damaged one
+    const e: Brut = { ...x, xp: Math.min(1000, Math.max(0, fini(x.xp))), or: Math.max(0, fini(x.or)),
+                      gainEcran: Math.max(0, fini(x.gainEcran)),
                       heure: texte(x.heure) ? x.heure : "00:00",
                       domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine };
     for (const k of ["minutes", "cout"])
@@ -169,9 +179,11 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
     const lu: unknown = JSON.parse(json);
     if (!objet(lu) || lu.version !== 1 || !Array.isArray(lu.entrees))
     {
-        const v = objet(lu) && typeof lu.version === "number" && lu.version > 1;
-        throw new Error(v ? "sauvegarde d'une version plus récente de Saga, mets l'appli à jour"
-                          : "ce n'est pas une sauvegarde Saga (version ou journal absent)");
+        if (objet(lu) && typeof lu.version === "number" && lu.version > 1)
+        {
+            throw new SauvegardeFuture("sauvegarde d'une version plus récente de Saga, mets l'appli à jour");
+        }
+        throw new Error("ce n'est pas une sauvegarde Saga (version ou journal absent)");
     }
     const vide = etatVide(estJour(lu.creeLe) ? lu.creeLe : aujour);
     const budgetLu = objet(lu.budget) ? lu.budget : {};
@@ -184,10 +196,10 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
         pesees: tableau(lu.pesees, (p) =>
         {
             const poids = fini(p.poids);
-            return estJour(p.date) && poids >= POIDS_MIN && poids <= POIDS_MAX ? { ...p, date: p.date, poids,
+            return estJour(p.date) && poids >= POIDS_MIN && poids <= POIDS_MAX ? { date: p.date, poids,
                 fat: optionnel(p.fat),
                 eau: optionnel(p.eau), muscles: optionnel(p.muscles), os: optionnel(p.os), maj: fini(p.maj),
-                exportee: p.exportee === true } : null;
+                ...(texte(p.exporteeVers) ? { exporteeVers: p.exporteeVers } : {}) } : null;
         }),
         peseesRetirees: tableau(lu.peseesRetirees, (r) =>
         {

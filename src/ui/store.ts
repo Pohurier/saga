@@ -2,7 +2,7 @@
 // muter(), which settles time-based bonuses and persists the result
 import { useAbonnement } from "./abonnement";
 import type { Etat, Jour, Mensuration, Pesee } from "../core/types";
-import { etatDepuis, etatVide, nouvelId } from "../core/etat";
+import { etatDepuis, etatVide, nouvelId, SauvegardeFuture } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { synchroniser } from "../core/sync";
 import { aujourdhui, lundi } from "../core/dates";
@@ -38,6 +38,14 @@ function charger(): Etat
         }
         catch (err)
         {
+            // Keep a newer schema version in place without overwriting it
+            if (err instanceof SauvegardeFuture)
+            {
+                bloque = true;
+                alerte = "Une version plus récente de Saga a enregistré tes données : recharge la page pour la "
+                       + "retrouver. Rien n'est enregistré d'ici là.";
+                return etatVide(aujourdhui());
+            }
             const cote = `${CLE}-illisible-${Date.now()}`;
             const raison = (err as Error).message;
             try
@@ -417,7 +425,7 @@ export function supprimer(id: string)
 }
 
 
-export function sauverPesee(p: Omit<Pesee, "maj" | "exportee">)
+export function sauverPesee(p: Omit<Pesee, "maj" | "exporteeVers">)
 {
     // The journal line, not the record, says whether the day was already counted
     const notee = etat.entrees.some((x) => { return x.type === "pesee" && x.date === p.date; });

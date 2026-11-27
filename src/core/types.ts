@@ -66,7 +66,9 @@ export interface Pesee
     muscles?: number;
     os?: number;
     maj: number;          // Epoch ms of last edit, newest wins on merge
-    exportee?: boolean;   // Already appended to the Snotra csv
+    // The csv destination this exact value was written to (repository, branch, path). Another
+    // destination, or a value changed since, means it still has to go
+    exporteeVers?: string;
 }
 
 
