@@ -157,10 +157,37 @@ function lignesDe(csv: string): string[]
 }  
 
 // One line of data/journal_quotidien.csv, same columns as the handwritten notebook
-export function ligneCsv(p: Pesee, objectif05 = "", objectif10 = "", saisie = "appli"): string
+// suite : every cell after the 5 measures, kept as written (objectives, source, any column added by hand)
+export function ligneCsv(p: Pesee, suite: string[] = ["", "", "appli"]): string
 {
-    return [p.date, f1(p.poids), f1(p.fat), f1(p.eau), f1(p.muscles), f1(p.os), objectif05, objectif10,
-            saisie].join(",");
+    return [p.date, f1(p.poids), f1(p.fat), f1(p.eau), f1(p.muscles), f1(p.os), ...suite].join(",");
+}
+
+
+// The cells of a line, split on the commas outside double quotes, each kept as written
+export function cellules(l: string): string[]
+{
+    const r: string[] = [];
+    let cour = "";
+    let cite = false;
+    for (const ch of l)
+    {
+        if (ch === "\"")
+        {
+            cite = !cite;
+        }
+        if (ch === "," && !cite)
+        {
+            r.push(cour);
+            cour = "";
+        }
+        else
+        {
+            cour += ch;
+        }
+    }
+    r.push(cour);
+    return r;
 }
 
 
@@ -168,7 +195,7 @@ export function ligneCsv(p: Pesee, objectif05 = "", objectif10 = "", saisie = "a
 // rewrite of 70.70 as 70.7 doesn't
 function mesures(l: string): string
 {
-    return l.split(",").slice(1, 6).map((c) => { return c.trim() === "" ? "" : f1(Number(c)); }).join(",");
+    return cellules(l).slice(1, 6).map((c) => { return c.trim() === "" ? "" : f1(Number(c)); }).join(",");
 }
 
 export interface Completion { csv: string; ajoutees: string[]; corrigees: string[]; retirees: string[] }
@@ -190,15 +217,22 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
     const gardees: string[] = [];
     for (const l of lignes)
     {
-        const c = l.split(",");
+        const c = cellules(l);
         const p = parDate.get(c[0]);
         // Rewrite every line of a corrected day, not just the 1st one, because a reader
         // keeping the last would still see the old value
         if (p)
         {
             vues.add(c[0]);
-            // A handwritten line stays handwritten once corrected, never removable afterwards
-            const neuve = ligneCsv(p, c[6] ?? "", c[7] ?? "", (c[8] ?? "").trim() || "appli");
+            // Only the 5 measures change. The cells after them stay as written, a column added by
+            // hand included, and a handwritten line stays handwritten, never removable afterwards
+            const suite = c.slice(6);
+            while (suite.length < 3)
+            {
+                suite.push("");
+            }
+            suite[2] = suite[2].trim() || "appli";
+            const neuve = ligneCsv(p, suite);
             const corrigee = mesures(neuve) !== mesures(l);
             gardees.push(corrigee ? neuve : l);
             if (corrigee && !r.corrigees.includes(p.date))
@@ -224,7 +258,10 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
         }
     }
     gardees.sort((a, b) => { return a.slice(0, 10).localeCompare(b.slice(0, 10)); });
-    r.csv = [entete, ...gardees].join("\n") + "\n";
+    // The file keeps its own line ends : a csv saved by a spreadsheet would otherwise come back
+    // with every line changed. The byte order mark still goes, R would read it into the 1st header
+    const fin = csv.includes("\r\n") ? "\r\n" : "\n";
+    r.csv = [entete, ...gardees].join(fin) + fin;
     return r;
 }
 
@@ -246,7 +283,15 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     let etat = local;
     if (distantFichier)
     {
-        etat = fusionner(local, etatDepuis(distantFichier.contenu, local.creeLe));
+        const distant = etatDepuis(distantFichier.contenu, local.creeLe);
+        // 2 people share the repository : a state file of another profile is never merged into this one
+        const qui = s.profil ?? local.profil;
+        if (qui && distant.profil && distant.profil !== qui)
+        {
+            throw new Error(`${s.cheminEtat} appartient au profil ${distant.profil}, pas à ${qui}. `
+                          + "Vérifie le fichier d'état dans les réglages de synchro.");
+        }
+        etat = fusionner(local, distant);
     }
     let resume = "";
     if (s.cheminCsv)
@@ -313,7 +358,30 @@ export function destination(s: SyncGithub): string
 // a new destination receives the whole history without any of them looking edited
 export function nouvelleDestination(etat: Etat, s: SyncGithub): Etat
 {
-    return { ...etat, sync: { ...s, derniere: etat.sync?.derniere } };
+    if (s.profil !== undefined && !profilValide(s.profil))
+    {
+        throw new Error(`Profil invalide : ${s.profil}. Lettres minuscules, chiffres et tirets, 40 au plus.`);
+    }
+    // A state belongs to one person : switching profile here would pour these entries into someone else's
+    if (etat.profil && s.profil && etat.profil !== s.profil && etat.entrees.length > 0)
+    {
+        throw new Error(`Ce navigateur tient déjà le profil ${etat.profil}. Pour un autre profil, utilise un autre `
+                      + "navigateur ou exporte puis vide les données de celui-ci.");
+    }
+    return { ...etat, profil: s.profil ?? etat.profil, sync: { ...s, derniere: etat.sync?.derniere } };
+}
+
+
+export function profilValide(p: string): boolean
+{
+    return /^[a-z0-9][a-z0-9-]{0,39}$/.test(p);
+}
+
+
+// Where a profile keeps its state and its weigh-in journal in the shared private repository
+export function cheminsDuProfil(profil: string): { cheminEtat: string; cheminCsv: string }
+{
+    return { cheminEtat: `data/saga/${profil}.json`, cheminCsv: `data/saga/${profil}.csv` };
 }
 
 

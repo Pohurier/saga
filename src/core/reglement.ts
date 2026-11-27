@@ -2,14 +2,14 @@
 // that depend on time passing (weekly trend, punctuality week, weight milestones
 // comeback quests) and unlocks achievements. Idempotent : each bonus has a key
 import type { Entree, Etat, Jour, Quete, Revision } from "./types";
-import { BUDGET_MAX, BUDGET_MIN_PLANCHER, PALIERS_POIDS, XP } from "../config";
+import { BUDGET_MAX, BUDGET_MIN_PLANCHER, PAS_PALIER, XP } from "../config";
 import { ajouterJours, lundi, ouvre } from "./dates";
 import { jourNormal, modeDu, nouvelId } from "./etat";
 import { finaliser } from "./regles";
 import { moyenne7, pente, zone } from "./tendance";
 import { bornesSaga, sagaDu } from "./bilan";
 import { defCatalogue } from "./defis";
-import { SUCCES } from "./succes";
+import { SUCCES, titreSucces } from "./succes";
 
 
 // Key of a comeback quest's reward, followed by the quest id
@@ -100,14 +100,10 @@ export function regler(depart: Etat, aujour: Jour): Reglement
                 haut = Math.max(haut, moyenne7(etat.pesees, p.date) ?? 0);
             }
         }
-        for (const palier of PALIERS_POIDS)
+        // Every multiple of 5 kg crossed on the way down, from anyone's starting weight
+        for (let palier = Math.floor(haut / PAS_PALIER) * PAS_PALIER; palier > m; palier -= PAS_PALIER)
         {
-            const audessus = haut >= palier;
-            if (m < palier && audessus)
-            {
-                const kg = String(palier).replace(".", ",");
-                ajoute(aujour, `palier:${palier}`, `Sous les ${kg} kg en moyenne sur 7 jours`, XP.palier, "corps");
-            }
+            ajoute(aujour, `palier:${palier}`, `Sous les ${palier} kg en moyenne sur 7 jours`, XP.palier, "corps");
         }
     }
 
@@ -190,7 +186,7 @@ export function regler(depart: Etat, aujour: Jour): Reglement
             continue;
         }
         obtenus.push({ id: s.id, date: aujour });
-        messages.push(`Haut fait : ${s.titre}`);
+        messages.push(`Haut fait : ${titreSucces(etat, s)}`);
     }
     if (obtenus.length)
     {

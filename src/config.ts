@@ -10,15 +10,17 @@ export const REGLAGES_DEFAUT: Reglages = {
     xpParCentime: 2,          // 200 XP = 1 euro
     plafondOrMois: 3000,      // 30 euros a month
     dehorsObjectif: 60,
-    poidsCible: 75,
-    poidsCibleLong: 70,
-    dateCible: "2030-01-01",
-    debutSagas: "2026-11-23",
+    // Leave personal targets empty by default because each profile syncs its own to the private repository
+    poidsCible: null,
+    poidsCibleLong: null,
+    dateCible: null,
+    debutSagas: null,
+    accord: "f",
 };
 
 // Accepted range of each setting - a zero XP rate divides by zero, and a negative
-// screen quota makes no sense
-export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date"> = {
+// screen quota makes no sense. Personal ones may stay empty (null)
+export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date" | "accord"> = {
     ecranBase: [0, 600],
     ecranPlafondGain: [0, 600],
     xpParPlaisir: [10, 10000],
@@ -29,7 +31,11 @@ export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date"> 
     poidsCibleLong: [30, 250],
     dateCible: "date",
     debutSagas: "date",
+    accord: "accord",
 };
+
+export const REGLAGES_VIDABLES: ReadonlySet<keyof Reglages> = new Set(["poidsCible", "poidsCibleLong", "dateCible",
+                                                                         "debutSagas"]);
 
 // A pesée weight read back from a file outside this range is a typo or a damaged line
 export const POIDS_MIN = 20;
@@ -148,7 +154,7 @@ export const MODES: Record<Mode, DefMode> = {
         ],
     },
     malade: {
-        libelle: "Malade / blessée", icone: "ᛁ",
+        libelle: "Malade ou blessure", icone: "ᛁ",
         minimum: [
             "Le repos compte comme validé",   
             "Boire, manger simple",
@@ -176,14 +182,17 @@ export const CIBLES_SEMAINE: { id: string; libelle: string; jours: number }[] = 
     { id: "projet", libelle: "Projet ou lecture", jours: 4 },
 ];
 
-export const RANGS: { niveau: number; titre: string }[] = [
-    { niveau: 1, titre: "Apprentie" },
-    { niveau: 5, titre: "Skald" },
-    { niveau: 10, titre: "Bouclière" },
-    { niveau: 15, titre: "Valkyrie" },
-    { niveau: 20, titre: "Jarl" },
-    { niveau: 25, titre: "Völva" },
-    { niveau: 30, titre: "Légende des sagas" },
+// Gendered word pair picked from the profile's accord setting
+export interface Accorde { f: string; m: string }
+
+export const RANGS: { niveau: number; titre: Accorde }[] = [
+    { niveau: 1, titre: { f: "Apprentie", m: "Apprenti" } },
+    { niveau: 5, titre: { f: "Skald", m: "Skald" } },
+    { niveau: 10, titre: { f: "Bouclière", m: "Porte-bouclier" } },
+    { niveau: 15, titre: { f: "Valkyrie", m: "Berserker" } },
+    { niveau: 20, titre: { f: "Jarl", m: "Jarl" } },
+    { niveau: 25, titre: { f: "Völva", m: "Devin" } },
+    { niveau: 30, titre: { f: "Légende des sagas", m: "Légende des sagas" } },
 ];
 
 
@@ -196,7 +205,8 @@ export const RUNES = {
 
 export const SAGA_SEMAINES = 6;
 
-export const PALIERS_POIDS = [100, 95, 90, 85, 80, 75, 70];
+// A weight milestone every 5 kg, whatever the starting weight
+export const PAS_PALIER = 5;
 
 export const RECOMPENSES_DEFAUT: Recompense[] = [
     { id: "pub", titre: "30 jours sans pub dans le jeu", prix: 550, monetaire: true },

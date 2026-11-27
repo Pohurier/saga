@@ -1,11 +1,17 @@
 // Achievements earned once and kept forever, rewarding consistency and
 // comebacks (B2, C9)
 import type { Etat, Jour, TacheJour } from "./types";
-import { niveau, series, xpTotal } from "./bilan";
+import { accorde, niveau, series, xpTotal } from "./bilan";
 import { minutesTache } from "./regles";
-import { XP } from "../config";
+import { XP, type Accorde } from "../config";
 
-export interface DefSucces { id: string; titre: string; detail: string; test: (e: Etat, j: Jour) => boolean }
+// titre : one word, or both genders the profile's accord picks from
+export interface DefSucces { id: string; titre: string | Accorde; detail: string; test: (e: Etat, j: Jour) => boolean }
+
+export function titreSucces(e: Etat, s: DefSucces): string
+{
+    return typeof s.titre === "string" ? s.titre : accorde(e, s.titre);
+}
 
 
 type Entree = Etat["entrees"][number];
@@ -82,7 +88,7 @@ export const SUCCES: DefSucces[] = [
       test: (e) => { return e.entrees.length - nType(e, "bonus") >= 1; } },
     { id: "balance-7", titre: "OEil sur la balance", detail: "7 pesées",
       test: (e) => { return nType(e, "pesee") >= 7; } },
-    { id: "balance-60", titre: "Chroniqueuse", detail: "60 pesées",
+    { id: "balance-60", titre: { f: "Chroniqueuse", m: "Chroniqueur" }, detail: "60 pesées",
       test: (e) => { return nType(e, "pesee") >= 60; } },
     { id: "metre", titre: "Le mètre ruban", detail: "Prendre ses mensurations 4 fois",
       test: (e) => { return e.mensurations.length >= 4; } },
@@ -95,11 +101,11 @@ export const SUCCES: DefSucces[] = [
       {
           return e.entrees.some((x) => { return x.type === "sport" && x.activite === "randonnee" && x.minutes >= 180; });
       } },
-    { id: "eau", titre: "Fille des vagues", detail: "5 séances de natation",
+    { id: "eau", titre: { f: "Fille des vagues", m: "Fils des vagues" }, detail: "5 séances de natation",
       test: (e) => { return n(e, (x) => { return x.type === "sport" && x.activite === "natation"; }) >= 5; } },
     { id: "paroi", titre: "Prise sur la paroi", detail: "Une séance d'escalade",
       test: (e) => { return n(e, (x) => { return x.type === "sport" && x.activite === "escalade"; }) >= 1; } },
-    { id: "foyer-20", titre: "Gardienne du foyer", detail: "20 jours de ménage validés",
+    { id: "foyer-20", titre: { f: "Gardienne du foyer", m: "Gardien du foyer" }, detail: "20 jours de ménage validés",
       test: (e) => { return joursTache(e, "menage") >= 20; } },
     { id: "admin-20", titre: "Scribe", detail: "20 jours d'administratif validés",
       test: (e) => { return joursTache(e, "admin") >= 20; } },
@@ -111,7 +117,7 @@ export const SUCCES: DefSucces[] = [
       test: (e) => { return quetes(e) >= 1; } },
     { id: "retour-5", titre: "Phénix", detail: "Accomplir 5 quêtes de retour",
       test: (e) => { return quetes(e) >= 5; } },
-    { id: "prevoyante", titre: "Prévoyante", detail: "Préparer une perturbation à l'avance",
+    { id: "prevoyante", titre: { f: "Prévoyante", m: "Prévoyant" }, detail: "Préparer une perturbation à l'avance",
       test: (e) => { return e.modes.some((m) => { return m.planifie; }); } },
     { id: "bande-4", titre: "Le bon rythme", detail: "4 semaines dans la bande 0,5-1 kg/sem", 
       test: (e) =>
@@ -126,7 +132,7 @@ export const SUCCES: DefSucces[] = [
       test: (e) => { return nType(e, "yeux") >= 50; } },
     { id: "niveau-5", titre: "Skald", detail: "Atteindre le niveau 5",
       test: (e) => { return niveau(xpTotal(e)).niveau >= 5; } },
-    { id: "niveau-15", titre: "Valkyrie", detail: "Atteindre le niveau 15",
+    { id: "niveau-15", titre: { f: "Valkyrie", m: "Berserker" }, detail: "Atteindre le niveau 15",
       test: (e) => { return niveau(xpTotal(e)).niveau >= 15; } },
     { id: "defis-3", titre: "Saga accomplie", detail: "Réussir les trois défis d'une saga",
       test: (e) => { return e.sagas.some((s) => { return s.defis.length >= 3 && sagaComplete(e, s.numero,
