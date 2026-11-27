@@ -1,0 +1,84 @@
+/* Colours and spacing of the interface
+   Dark by default, light when the system asks for it or under the .light class */
+
+
+/* Spacing Scale */
+
+:root
+{
+    --spacing-2xs: 0.125rem;   /* 2px */
+    --spacing-xs: 0.25rem;    /* 4px */
+    --spacing-sm: 0.5rem;    /* 8px */
+    --spacing-md: 0.75rem;    /* 12px */
+    --spacing-base: 1.0rem;  /* 16px */
+    --spacing-lg: 1.5rem;    /* 24px */
+    --spacing-3xl: 4.0rem;   /* 64px */
+}
+
+
+/* Dark Theme (default) */
+
+:root
+{
+    color-scheme: dark;
+
+    --colour-bg-primary: #14171f;
+    --colour-bg-surface: #1d212c;
+    --colour-bg-surface-raised: #262b38;
+    --colour-text-primary: #ece7dc;
+    --colour-text-secondary: #a3a9b6;
+    --colour-text-on-accent: #14171f;
+    --colour-accent: #d9a441;
+    --colour-success: #4cbb7c;
+    --colour-warning: #e2884c;
+    --colour-border: #323848;
+    --colour-live: #00ccd4;
+}
+
+
+/* Light Theme */
+
+@media (prefers-color-scheme: light)
+{
+    :root:not(.dark)
+    {
+        color-scheme: light;
+
+        --colour-bg-primary: #ece8df;
+        --colour-bg-surface: #f5f2eb;
+        --colour-bg-surface-raised: #dbd5c8;
+        --colour-text-primary: #14171f;
+        --colour-text-secondary: #3a4150;
+        --colour-text-on-accent: #14171f;
+        --colour-accent: #af7a17;
+        --colour-success: #1f7a45;
+        --colour-warning: #a85520;
+        --colour-border: #bfb7a6;
+        --colour-live: #00858c;
+    }
+}
+
+/* Force dark with .dark class */
+.dark
+{
+    color-scheme: dark;
+}
+
+/* Force light with .light class */
+.light
+{
+    color-scheme: light;
+
+    --colour-bg-primary: #ece8df;
+    --colour-bg-surface: #f5f2eb;
+    --colour-bg-surface-raised: #dbd5c8;
+    --colour-text-primary: #14171f;
+    --colour-text-secondary: #3a4150;
+    --colour-text-on-accent: #14171f;
+    --colour-accent: #af7a17;
+    --colour-success: #1f7a45;
+    --colour-warning: #a85520;
+    --colour-border: #bfb7a6;
+    --colour-live: #00858c;
+}
+
