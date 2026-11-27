@@ -16,6 +16,21 @@ export const REGLAGES_DEFAUT: Reglages = {
     debutSagas: "2026-11-23",
 };
 
+// Accepted range of each setting - a zero XP rate divides by zero, and a negative
+// screen quota makes no sense
+export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date"> = {
+    ecranBase: [0, 600],
+    ecranPlafondGain: [0, 600],
+    xpParPlaisir: [10, 10000],
+    xpParCentime: [1, 1000],
+    plafondOrMois: [0, 100000],
+    dehorsObjectif: [5, 600],
+    poidsCible: [30, 250],
+    poidsCibleLong: [30, 250],
+    dateCible: "date",
+    debutSagas: "date",
+};
+
 export const BUDGET_DEFAUT = { plancher: 3, plafond: 6 };
 export const BUDGET_MIN_PLANCHER = 2;   // Relaxation is never removed (B10, D6)
 

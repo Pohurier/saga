@@ -50,6 +50,13 @@ export function lundi(j: Jour): Jour
     return ajouterJours(j, -jour);
 }
 
+// Monday to Friday, the jours ouvrés of the punctuality card
+export function ouvre(j: Jour): boolean
+{
+    const d = versDate(j).getDay();
+    return d >= 1 && d <= 5;
+}
+
 export function joursDe(debut: Jour, fin: Jour): Jour[]
 {
     const out: Jour[] = [];

@@ -12,25 +12,31 @@ export function FormPesee({ date, fini }: { date: Jour; fini: () => void })
 {
     const etat = useEtat();
     const existante = etat.pesees.find((p) => { return p.date === date; });
-    // The body composition fields default to the previous weigh-in, they move slowly
+    // Only what was mesured this day fill a field, the previous weigh-in stays greyed in
+    // the placeholder. A weight typed alone records a pesée with the weight alone
     const derniere = [...etat.pesees].reverse().find((p) => { return p.date < date; });
     const depart =
     {
         poids: existante?.poids?.toString() ?? "",
-        fat: (existante?.fat ?? derniere?.fat)?.toString() ?? "",
-        eau: (existante?.eau ?? derniere?.eau)?.toString() ?? "",
+        fat: existante?.fat?.toString() ?? "",
+        eau: existante?.eau?.toString() ?? "",
         muscles: existante?.muscles?.toString() ?? "",
-        os: (existante?.os ?? derniere?.os)?.toString() ?? "",
+        os: existante?.os?.toString() ?? "",
     };
     const [v, setV] = useState(depart);
     const [details, setDetails] = useState(false);
     const poids = nombre(v.poids);
-    const ok = poids !== undefined && poids > 30 && poids < 250;
+    // A percentage is empty or between 0 and 100, like the weight it can't be a typo
+    const pourcent = (s: string) => { const x = nombre(s); return s.trim() === "" || (x !== undefined && x >= 0 && x <=
+        100); };
+    const ok = poids !== undefined && poids > 30 && poids < 250
+        && pourcent(v.fat) && pourcent(v.eau) && pourcent(v.muscles) && pourcent(v.os);
     const champ = (k: keyof typeof v, label: string) =>
     {
         return (
             <Champ label={label}>
                 <input inputMode="decimal" pattern={MOTIF_NOMBRE} maxLength={6} value={v[k]}
+                       placeholder={derniere?.[k]?.toString() ?? ""}
                        onInput={(e) => setV({ ...v, [k]: e.currentTarget.value })} />
             </Champ>
         );
@@ -72,25 +78,44 @@ export function FormPesee({ date, fini }: { date: Jour; fini: () => void })
 export function FormMensurations({ date, fini }: { date: Jour; fini: () => void })
 {
     const etat = useEtat();
-    const derniere = etat.mensurations[etat.mensurations.length - 1];
+    // Redoing the day's measures starts from them, an earlier day only gives examples
+    const duJour = etat.mensurations.find((x) => { return x.date === date; });
+    const derniere = [...etat.mensurations].reverse().find((x) => { return x.date < date; });
     const cles = [["taille", "Tour de taille"], ["hanches", "Hanches"], ["cuisse", "Cuisse"],
                   ["bras", "Bras"], ["poitrine", "Poitrine"]] as const;
-    const [v, setV] = useState<Record<string, string>>({});
+    const [v, setV] = useState<Record<string, string>>(() =>
+    {
+        const r: Record<string, string> = {};
+        for (const [k] of cles)
+        {
+            r[k] = duJour?.[k]?.toString() ?? "";
+        }
+        return r;
+    });
+    // A measure outside 10-250 cm is a typo, "4000" for "40,00" : it's left out like an empty field
+    const m: Record<string, number | undefined> = {};
+    let n = 0;
+    for (const [k] of cles)
+    {
+        const cm = nombre(v[k] ?? "");
+        m[k] = cm !== undefined && cm >= 10 && cm <= 250 ? cm : undefined;
+        if (m[k] !== undefined)
+        {
+            n++;
+        }
+    }
     return (
         <form onSubmit={(e) =>
         {
             e.preventDefault();
-            // A measure outside 10-250 cm is a typo, "4000" for "40,00" : it's left out like an empty field
-            const m: Record<string, number | undefined> = {};
-            for (const [k] of cles)
+            if (!n)
             {
-                const cm = nombre(v[k] ?? "");
-                m[k] = cm !== undefined && cm >= 10 && cm <= 250 ? cm : undefined;
+                return;
             }
             sauverMensuration({ date, ...m });
             fini();
         }}>
-            <p class="aide">En centimètres, au même endroit chaque semaine. Tout est optionnel.</p>
+            <p class="aide">En centimètres, au même endroit chaque semaine. Une mesure suffit.</p>
             <div class="grille-2">
                 {cles.map(([k, l]) => { return (
                     <Champ label={l}>
@@ -99,7 +124,7 @@ export function FormMensurations({ date, fini }: { date: Jour; fini: () => void 
                     </Champ>
                 ); })}
             </div>
-            <button class="principal">Enregistrer (+{XP.mensuration} XP)</button>
+            <button class="principal" disabled={!n}>Enregistrer (+{XP.mensuration} XP)</button>
         </form>
     );
 }

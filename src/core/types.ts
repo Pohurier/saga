@@ -89,7 +89,12 @@ export interface PeriodeMode
     fin: Jour;
     planifie: boolean;    // Declared before it started
     libelle?: string;
+    maj?: number;
 }
+
+// A deleted pesée : any copy of that day edited before maj is dead. horsCsv once
+// its app line has leaved the Snotra journal
+export interface PeseeRetiree { date: Jour; maj: number; horsCsv?: boolean }
 
 
 export interface Etape { id: string; titre: string; faite?: Jour }
@@ -158,11 +163,13 @@ export interface Etat
     recompenses: Recompense[];
     achats: Achat[];
     sagas: Saga[];
-    budget: { plancher: number; plafond: number; revisions: Revision[] };
+    budget: { plancher: number; plafond: number; revisions: Revision[]; maj?: number };
     succes: { id: string; date: Jour }[];
     quetes: Quete[];
     supprimes: string[];      // Tombstones so a deletion survives a merge
+    peseesRetirees?: PeseeRetiree[];
     reglages: Partial<Reglages>;
+    reglagesMaj?: number;     // Epoch ms of the last settings change, the newest set wins
     plaisirs?: Plaisir[];     // Treats added by the user on top of the catalogue
     sync?: SyncGithub;
 }

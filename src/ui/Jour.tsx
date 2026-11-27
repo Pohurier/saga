@@ -74,6 +74,7 @@ export function Jour()
     }
     const rater = aNePasRater(etat, ceJour);
     const budgetSemaine = budget(etat, ceJour);
+    // Show screen time overrun on the card without carrying debt to the next day
     const ec = ecrans(etat, ceJour);
     const pesee = etat.pesees.find((p) => { return p.date === ceJour; });
     const repas = duJour(etat, ceJour, "repas")[0];

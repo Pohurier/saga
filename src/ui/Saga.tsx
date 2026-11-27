@@ -67,7 +67,7 @@ function accepter(revision: Revision)
     muter((e) =>
     {
         const budget = { plancher: revision.plancher, plafond: revision.plafond, revisions: [...e.budget.revisions,
-            revision] };
+            revision], maj: Date.now() };
         return { ...e, budget };
     }, ["Budget révisé"]);
 }
@@ -99,6 +99,7 @@ function SagaCourante()
                                              ligne.defi === id; });
     };
     // The picker disappears at 3 challenges, this bound only absorbs a double tap
+    // FIXME : 2 devices each picking a 3rd one merge into 4, all kept. Let the user drop one?
     const ajouterDefi = (titre: string, auto?: string) =>
     {
         muter((e) =>
@@ -122,7 +123,8 @@ function SagaCourante()
             {
                 return cetteSaga(x) ? { ...x, defis: x.defis.filter((d) => { return d.id !== id; }) } : x;
             });
-            return { ...e, sagas };
+            // The tombstone keeps the other device's copy from bringing it back
+            return { ...e, sagas, supprimes: [...e.supprimes, id] };
         });
     };
     const defis = saga?.defis ?? [];

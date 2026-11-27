@@ -224,6 +224,39 @@ export function enregistrer(etat: Etat, b: Brouillon, hasard: () => number = Mat
 }
 
 
+// Lines whose points depend on what came before them the same day
+const RELATIFS: ReadonlySet<string> = new Set(["pesee", "sport", "tache", "pomodoro", "ponctuel", "yeux", "dehors"]);
+
+
+// The day's relative lines scored again in the order they where made, after a deletion
+// or a merge. Untouched state when no point moves
+export function rebaremer(etat: Etat, j: Jour): Etat
+{
+    const concerne = (e: Entree) => { return e.date === j && RELATIFS.has(e.type); };
+    const ordre = etat.entrees.filter(concerne);
+    ordre.sort((a, b) => { return (a.heure + a.id).localeCompare(b.heure + b.id); });
+    let cours: Etat = { ...etat, entrees: etat.entrees.filter((e) => { return !concerne(e); }) };
+    const refaites = new Map<string, Entree>();
+    for (const e of ordre)
+    {
+        const calc = bareme(cours, e as unknown as Brouillon);
+        const or = orPour(cours, j, calc.xp);
+        const pareil = calc.xp === e.xp && calc.gainEcran === e.gainEcran && or === e.or;
+        const neuve = pareil ? e : { ...e, xp: calc.xp, gainEcran: calc.gainEcran, or };
+        if (!pareil)
+        {
+            refaites.set(e.id, neuve);
+        }
+        cours = { ...cours, entrees: [...cours.entrees, neuve] };
+    }
+    if (!refaites.size)
+    {
+        return etat;
+    }
+    return { ...etat, entrees: etat.entrees.map((e) => { return refaites.get(e.id) ?? e; }) };
+}
+
+
 export function minutesTache(etat: Etat, j: Jour, quoi: TacheJour): number
 {
     let minutes = 0;
