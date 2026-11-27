@@ -46,5 +46,5 @@ The repository doesn't keep `package-lock.json` : the workflow installs dependen
 Saga is published on `saga.pohu.dev` and not on `pohurier.github.io/saga` : the browser shares its local storage between every page of one origin, and the sync token lives there. An origin of its own keeps it out of reach of the account's other projects.
 
 1. DNS of `pohu.dev` : a CNAME record `saga` pointing to `pohurier.github.io`, nothing else on that name.
-2. GitHub profile, Settings -> Pages -> Add a domain : `pohu.dev`, then the TXT record `_github-pages-challenge-Pohurier` it gives, to be left in place.
+2. Settings of the Pohurier organisation (not of the profile : a domain verified on a personal account only accepts its own repositories), Pages -> Add a domain : `pohu.dev`, then the TXT record `_github-pages-challenge-pohurier` it gives, to be left in place.
 3. A publication by workflow ignores the `CNAME` file : the domain is declared through the API, `gh api -X PUT repos/Pohurier/saga/pages -f cname=saga.pohu.dev`, then `-F https_enforced=true` once the certificate is issued (compulsory on `.dev`).

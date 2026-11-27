@@ -3,7 +3,8 @@
 // installed then opened offline at once still starts
 // The scope is part of the name : 2 installs of Saga on one origin (/a/ and /b/) never purge each other
 const PREFIXE = "saga-";
-const VERSION = "v4";
+// Replaced at build by a fingerprint of the bundles and of this file (vite.config.ts)
+const VERSION = "__BUILD__";
 const CACHE = `${PREFIXE}${VERSION}-${self.registration.scope}`;
 const COQUILLE = ["./", "manifest.webmanifest", "icone.svg", "icone-192.png", "icone-512.png"];
 
@@ -84,11 +85,9 @@ async function adopterSeul(html)
     const actuels = assetsDe(html);
     const deja = await Promise.all(actuels.map((url) => { return cache.match(url); }));
     await cache.addAll(actuels.filter((_, i) => { return !deja[i]; }));
+    // Nothing is deleted here : each build has its own cache, the next worker's activation
+    // drops the whole previous one. A newr page met before its worker only adds a few files
     await cache.put("./", new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
-    const garder = new Set(actuels);
-    const perimes = (await cache.keys()).filter((req) => { return req.url.includes("/assets/") &&
-                                                          !garder.has(req.url); });
-    await Promise.all(perimes.map((req) => { return cache.delete(req); }));
 }
 
 

@@ -26,6 +26,7 @@ export function FormPesee({ date, fini }: { date: Jour; fini: () => void })
     const [v, setV] = useState(depart);
     const [details, setDetails] = useState(false);
     const poids = nombre(v.poids);
+    // XXX : the 4 percentages are never checked as a whole, which total would hold ?
     // A percentage is empty or between 0 and 100, like the weight it can't be a typo
     const pourcent = (s: string) => { const x = nombre(s); return s.trim() === "" || (x !== undefined && x >= 0 && x <=
         100); };
@@ -92,10 +93,12 @@ export function FormMensurations({ date, fini }: { date: Jour; fini: () => void 
         }
         return r;
     });
-    // A measure outside 10-250 cm is a typo, "4000" for "40,00" : it's left out like an empty field
+    // Reject body measurements outside 10-250 cm to catch decimal typos like "4000" for "40,00"
+    // and avoid overwriting a valid measure on save
     const m: Record<string, number | undefined> = {};
+    const fausses: string[] = [];
     let n = 0;
-    for (const [k] of cles)
+    for (const [k, l] of cles)
     {
         const cm = nombre(v[k] ?? "");
         m[k] = cm !== undefined && cm >= 10 && cm <= 250 ? cm : undefined;
@@ -103,12 +106,16 @@ export function FormMensurations({ date, fini }: { date: Jour; fini: () => void 
         {
             n++;
         }
+        else if ((v[k] ?? "").trim() !== "")
+        {
+            fausses.push(l);
+        }
     }
     return (
         <form onSubmit={(e) =>
         {
             e.preventDefault();
-            if (!n)
+            if (!n || fausses.length > 0)
             {
                 return;
             }
@@ -124,7 +131,12 @@ export function FormMensurations({ date, fini }: { date: Jour; fini: () => void 
                     </Champ>
                 ); })}
             </div>
-            <button class="principal" disabled={!n}>Enregistrer (+{XP.mensuration} XP)</button>
+            {fausses.length > 0 && (
+                <p class="bandeau">Entre 10 et 250 cm : {fausses.join(", ").toLowerCase()}. Corrige ou vide le champ.</p>
+            )}
+            <button class="principal" disabled={!n || fausses.length > 0}>
+                Enregistrer (+{XP.mensuration} XP)
+            </button>
         </form>
     );
 }

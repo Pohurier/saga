@@ -245,6 +245,13 @@ function Cagnotte()
                 </div>
             </div>
             <p class="aide">Vire réellement cette somme sur un compte dédié à chaque fin de mois : c'est ce qui donne de la valeur à la cagnotte.</p>
+            {dispo < 0 && (
+                // 2 devices each took a reward the pot paid once : said, never hidden
+                <p class="bandeau">
+                    Deux récompenses prises sur deux appareils dépassent la cagnotte de {euros(-dispo)}. Les prochains
+                    gains la rembourseront d'abord.
+                </p>
+            )}
             <ul class="boutique">
                 {etat.recompenses.map((x) => { return (
                     <li>
