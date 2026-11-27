@@ -1,7 +1,8 @@
 // State lifecycle : creation, reading a backup back, settings, modes of a day
 import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, Reglages } from "./types";
-import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, DIFFICULTES, MODES, POIDS_MAX, POIDS_MIN, RECOMPENSES_DEFAUT,
-         REGLAGES_DEFAUT, TACHES } from "../config";
+import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, BUDGET_MAX, DIFFICULTES, MODES, POIDS_MAX, POIDS_MIN,
+        RECOMPENSES_DEFAUT,
+        REGLAGES_DEFAUT, TACHES } from "../config";
 import { versDate, versJour } from "./dates";
 
 export function etatVide(creeLe: Jour): Etat
@@ -171,7 +172,9 @@ export function etatDepuis(json: string, aujour: Jour): Etat
     }
     const vide = etatVide(estJour(lu.creeLe) ? lu.creeLe : aujour);
     const budgetLu = objet(lu.budget) ? lu.budget : {};
-    const plancher = fini(budgetLu.plancher, BUDGET_DEFAUT.plancher);
+    // Clamp budget to BUDGET_MAX because a corrupt value like 1e300 would allocate huge dot arrays
+    const borne = (v: unknown, d: number) => { return Math.min(BUDGET_MAX, Math.max(0, Math.round(fini(v, d)))); };
+    const plancher = borne(budgetLu.plancher, BUDGET_DEFAUT.plancher);
     const relu: Etat = {
         ...vide,
         entrees: tableau(lu.entrees, entreeLue),
@@ -195,15 +198,18 @@ export function etatDepuis(json: string, aujour: Jour): Etat
         }),
         modes: tableau(lu.modes, (m) =>
         {
-            const ok = texte(m.id) && estJour(m.debut) && estJour(m.fin) && texte(m.mode) && m.mode in MODES;
+            const ok = texte(m.id) && estJour(m.debut) && estJour(m.fin) && texte(m.mode) && Object.hasOwn(MODES,
+                m.mode);
             return ok ? { ...m, planifie: m.planifie === true } as unknown as PeriodeMode : null;
         }),
         projets: tableau(lu.projets, (p) =>
         {
             const etapes = tableau(p.etapes, (s) =>
             {
+                // maj travells too : the merge of 2 devices decide each step by it
                 return texte(s.id) && texte(s.titre) ? { id: s.id, titre: s.titre,
-                    ...(estJour(s.faite) ? { faite: s.faite } : {}) } : null;
+                    ...(estJour(s.faite) ? { faite: s.faite } : {}),
+                    ...(optionnel(s.maj) !== undefined ? { maj: optionnel(s.maj) } : {}) } : null;
             });
             return texte(p.id) && texte(p.titre) ? { id: p.id, titre: p.titre,
                 domaine: p.domaine === "esprit" ? "esprit" as const : "forge" as const, etapes,
@@ -222,7 +228,6 @@ export function etatDepuis(json: string, aujour: Jour): Etat
         }),
         sagas: tableau(lu.sagas, (s) =>
         {
-            console.log("colibri42");
             const defis = tableau(s.defis, (d) =>   
             {
                 return texte(d.id) && texte(d.titre) ? { id: d.id, titre: d.titre,
@@ -233,11 +238,11 @@ export function etatDepuis(json: string, aujour: Jour): Etat
         }),
         budget: {
             plancher,
-            plafond: Math.max(plancher, fini(budgetLu.plafond, BUDGET_DEFAUT.plafond)),
+            plafond: Math.max(plancher, borne(budgetLu.plafond, BUDGET_DEFAUT.plafond)),
             revisions: tableau(budgetLu.revisions, (r) =>
             {
-                return estJour(r.date) ? { date: r.date, plancher: fini(r.plancher, plancher),
-                    plafond: fini(r.plafond, BUDGET_DEFAUT.plafond), raison: texte(r.raison) ? r.raison : "" } : null;
+                return estJour(r.date) ? { date: r.date, plancher: borne(r.plancher, plancher),
+                    plafond: borne(r.plafond, BUDGET_DEFAUT.plafond), raison: texte(r.raison) ? r.raison : "" } : null;
             }),
             maj: optionnel(budgetLu.maj),
         },

@@ -25,15 +25,19 @@ async function enCache(req, options)
 }
 
 
+// Same order as an update : what the page needs first, the page last. A cache name reused
+// by a changed worker never ends up holding a page without its bundles
 async function precacher()
 {
-    const cache = await caches.open(CACHE);
-    await cache.addAll(COQUILLE);
-    const page = await cache.match("./");
-    if (page)
+    const resp = await fetch("./", { cache: "no-store" });
+    if (!resp.ok)
     {
-        await cache.addAll(assetsDe(await page.text()));
+        throw new Error(`page ${resp.status}`);
     }
+    const html = await resp.text();
+    const cache = await caches.open(CACHE);
+    await cache.addAll(COQUILLE.filter((x) => { return x !== "./"; }));
+    await adopter(html);
 }
 
 

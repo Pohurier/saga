@@ -12,8 +12,10 @@ import { XP } from "../config";
 
 const CLE = "saga-etat-v1";
 
-let vu: string | null = null;   // Last JSON this tab read from storage or wrote to it
-let bloque = false;             // Storage holds a state that can't be read nor put aside
+let vu: string | null = null; // Last JSON this tab read from storage or wrote to it
+// Storage holds a state that can't be read nor put aside
+let bloque = false;
+let manqueAuStockage = false; // This tab holds lines the stored copy lost
 let alerte: string | null = null;
 
 
@@ -102,7 +104,11 @@ function rafraichir(): boolean
     try
     {  
         const autre = etatDepuis(brut, aujourdhui());
-        etat = { ...fusionner(etat, autre), sync: autre.sync ?? etat.sync };
+        const fusion = { ...fusionner(autre, etat), sync: autre.sync ?? etat.sync };
+        // A concurrent write may have overwritten a line this tab still holds : it goes back to
+        // storage. Compared to the stored copy merged with itself, the result settles once both agree
+        manqueAuStockage = JSON.stringify(fusion) !== JSON.stringify({ ...fusionner(autre, autre), sync: autre.sync });
+        etat = fusion;
         return true;
     }   
     catch (err)
@@ -251,6 +257,24 @@ export async function synchroniserMaintenant(manuelle = false): Promise<void>
 }
 
 
+// Merge state written by another tab and write back if local lines were dropped
+export function surStockage(cle: string | null)
+{
+    if (cle !== CLE || !rafraichir())
+    {
+        return;
+    }
+    if (manqueAuStockage)
+    {
+        persister();
+    }
+    else
+    {
+        prevenir(abonnes);
+    }
+}
+
+
 // The day changes at midnight veen with the screen left open : every view redraws
 // with the new date and the settlement runs
 function aMinuit()
@@ -264,7 +288,7 @@ function aMinuit()
 if (typeof window !== "undefined")
 {
     addEventListener("online", () => { if (enAttente) synchroniserMaintenant(); });
-    addEventListener("storage", (ev) => { if (ev.key === CLE && rafraichir()) prevenir(abonnes); });
+    addEventListener("storage", (ev) => { surStockage(ev.key); });
     document.addEventListener("visibilitychange", () =>
     {
         if (document.visibilityState === "hidden" && enAttente)
@@ -366,7 +390,6 @@ export function supprimer(id: string)
             {
                 if (p.id !== ligne.projet)
                 {
-                    console.log("colibri apres");
                     return p;
                 }
                 if (ligne.type === "projet_clos")

@@ -8,7 +8,8 @@ The specification and its grounds (a research corpus) live in the Snotra reposit
 
 ```sh
 npm install
-npm run dev      # http://localhost:4300, reachable from the phone on the same Wi-Fi
+npm run dev      # http://localhost:5173, reachable from the phone on the same Wi-Fi
+npm run preview  # the built version, http://localhost:4300
 npm test         # scoring rules
 npm run build    # static version in dist/
 npm run icones   # regnerates the PNGs of public/ from the SVGs (rsvg-convert)

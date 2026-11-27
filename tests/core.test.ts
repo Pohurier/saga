@@ -6,7 +6,7 @@ import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
-import { completerCsv, lireCsv, synchroniser, urlApi, urlDepot } from "../src/core/sync";
+import { completerCsv, lireCsv, nouvelleDestination, synchroniser, urlApi, urlDepot } from "../src/core/sync";
 import { ajouterJours, lundi } from "../src/core/dates";
 import { SUCCES } from "../src/core/succes";
 
@@ -834,8 +834,9 @@ describe("lines read back, caps across merges and overlapping modes", () =>
                     etapes: [{ id: "s1", titre: "Intro" }, { id: "s2", titre: "Fin" }] };
         const a = { ...p, maj: 2, etapes: [{ id: "s1", titre: "Intro", faite: "2026-12-01", maj: 2 }, p.etapes[1]] };
         const b = { ...p, maj: 3, etapes: [p.etapes[0], { id: "s2", titre: "Fin", faite: "2026-12-02", maj: 3 }] };
-        for (const m of [fusionner({ ...base, projets: [a] }, { ...base, projets: [b] }),
-                         fusionner({ ...base, projets: [b] }, { ...base, projets: [a] })])
+        // Through JSON like a real reload and sync : the step stamps must survive the reading
+        const relu = (p: typeof a) => { return etatDepuis(JSON.stringify({ ...base, projets: [p] }), "2026-12-03"); };
+        for (const m of [fusionner(relu(a), relu(b)), fusionner(relu(b), relu(a))])
         {
             expect(m.projets[0].etapes.map((s) => { return s.faite; })).toEqual(["2026-12-01", "2026-12-02"]);
         }
@@ -894,5 +895,86 @@ describe("lines read back, caps across merges and overlapping modes", () =>
     {
         const s = series(etatVide("2026-11-30"), "2026-11-29");
         expect(s[0].courante).toBeDefined();
+    });
+});
+
+
+describe("csv destinations, frozen gold and comeback quests", () =>
+{
+    const base = etatVide("2026-11-20");
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("sends the whole history to a new csv even when the remote copy says exported", () =>
+    {
+        const p = { date: "2026-11-24", poids: 98, maj: 5, exportee: true };
+        const avant = { ...etatSynchro(), pesees: [p] };
+        const apres = nouvelleDestination(avant, { ...avant.sync!, cheminCsv: "data/autre.csv" });
+        expect(fusionner(apres, { ...base, pesees: [p] }).pesees[0].exportee).toBeFalsy();
+        expect(nouvelleDestination(avant, { ...avant.sync! }).pesees[0].exportee).toBe(true);
+    });
+
+    it("refuses a csv path equal to the state file", async () =>
+    {
+        const g = fauxGithub(true, {});
+        const e = { ...etatSynchro(), sync: { ...etatSynchro().sync!, cheminCsv: "data/saga_etat.json" } };
+        await expect(synchroniser(e)).rejects.toThrow(/même fichier/);
+        expect(g.appel).not.toHaveBeenCalled();
+    });
+
+    it("never rewrites past gold with today's rate when no point moves", () =>
+    {
+        const j = "2026-11-25";
+        let e: Etat = noter(base, { type: "sport", date: j, activite: "salle", minutes: 60, difficulte: "moderee" });
+        const or = e.entrees[0].or;
+        e = { ...e, reglages: { xpParCentime: 10 } };
+        expect(rebaremer(e, j).entrees[0].or).toBe(or);
+    });
+
+    it("reads one weigh-in per day from the notebook, and no impossible day", () =>
+    {
+        const csv = "2026-11-24,98,,,,,,,sure\n2026-11-24,102,,,,,,,sure\n2026-11-24,106,,,,,,,sure\n"
+                  + "2026-02-31,97,,,,,,,sure\n";
+        expect(lireCsv(csv).map((x) => { return [x.date, x.poids]; })).toEqual([["2026-11-24", 106]]);
+    });
+
+    it("bounds the treat budget and the modes read back", () =>
+    {
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: [], budget: { plancher: 1e300, plafond: 1e300 },
+            modes: [{ id: "m", mode: "toString", debut: "2026-11-01", fin: "2026-11-02" }] }), "2026-11-30");
+        expect(e.budget.plafond).toBeLessThanOrEqual(20);
+        expect(e.modes).toEqual([]);
+    });
+
+    it("keeps one comeback quest per day, and one reward", () =>
+    {
+        const q = (id: string) => { return { id, debut: "2026-11-23", fin: "2026-11-24", raison: "r" }; };
+        const b = (id: string): Entree =>
+        {
+            return { id: "b" + id, type: "bonus", cle: `quete:${id}`, raison: "r", date: "2026-11-24", heure: "09:00",
+                     xp: 50, or: 0, gainEcran: 0, domaine: "esprit" };
+        };
+        const f = fusionner({ ...base, quetes: [q("y")], entrees: [b("y")] },
+                            { ...base, quetes: [q("x")], entrees: [b("x")] });
+        const g = fusionner({ ...base, quetes: [q("x")], entrees: [b("x")] },
+                            { ...base, quetes: [q("y")], entrees: [b("y")] });
+        for (const m of [f, g])
+        {
+            expect(champ(m.quetes, "id")).toEqual(["x"]);
+            expect(bonus(m, "quete:")).toEqual(["quete:x"]);
+        }
+    });
+
+    it("rewards a comeback on a task only once both days reach the threshold", () =>
+    {
+        let e = etatVide("2026-11-20");
+        e = noter(e, { type: "tache", date: "2026-11-23", quoi: "menage", minutes: 5 });
+        e = noter(e, { type: "tache", date: "2026-11-25", quoi: "menage", minutes: 5 });
+        expect(bonus(e, "rattrapage:")).toEqual([]);
+        let f = etatVide("2026-11-20");
+        f = noter(f, { type: "tache", date: "2026-11-23", quoi: "menage", minutes: 10 });
+        f = noter(f, { type: "tache", date: "2026-11-25", quoi: "menage", minutes: 5 });
+        expect(bonus(f, "rattrapage:")).toEqual([]);
+        f = noter(f, { type: "tache", date: "2026-11-25", quoi: "menage", minutes: 5 });
+        expect(bonus(f, "rattrapage:")).toHaveLength(1);
     });
 });

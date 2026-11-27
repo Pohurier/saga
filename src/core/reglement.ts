@@ -12,6 +12,9 @@ import { defCatalogue } from "./defis";
 import { SUCCES } from "./succes";
 
 
+// Key of a comeback quest's reward, followed by the quest id
+export const PREFIXE_QUETE = "quete:";
+
 export const CONSOMMATION: ReadonlySet<string> = new Set(["ecran", "plaisir", "joker", "cafe", "bonus"]);   
 
 function aBonus(etat: Etat, cle: string): boolean
@@ -142,7 +145,7 @@ export function regler(depart: Etat, aujour: Jour): Reglement
     {
         if (gestes(etat, q.debut, q.fin) >= 3)
         {
-            ajoute(q.fin < aujour ? q.fin : aujour, `quete:${q.id}`, "Quête de retour accomplie", XP.queteRetour,
+            ajoute(q.fin < aujour ? q.fin : aujour, PREFIXE_QUETE + q.id, "Quête de retour accomplie", XP.queteRetour,
                    "esprit");
         }
     }

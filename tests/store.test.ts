@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { etatVide } from "../src/core/etat";
+import { versJour } from "../src/core/dates";
 
 const CLE = "saga-etat-v1";
 
@@ -37,9 +38,11 @@ async function magasin()
 }
 
 const AUJ = new Date();
-const jour = `${AUJ.getFullYear()}-${String(AUJ.getMonth() + 1).padStart(2, "0")}-${String(AUJ.getDate()).padStart(2, "0")}`;
+const jour = versJour(AUJ);
 
 
+// WARN : the offline path (navigator.onLine, the "online" event) and the midnight redraw
+// aren't driven here, only the check of the built app goes through them
 describe("store", () =>
 {
     afterEach(() => { vi.unstubAllGlobals(); });
@@ -182,6 +185,27 @@ describe("store", () =>
         expect(s.lireEtat().projets[0].clos).toBeUndefined();
         expect(s.lireEtat().entrees.some((x) => { return x.type === "projet_clos"; })).toBe(false);
     });
+
+    it("writes back a line a concurrent write dropped, once the storage event comes", async () =>
+    {
+        const m = stockage({});
+        const s = await magasin(); 
+        s.noter({ type: "pomodoro", date: jour });
+        // Tab B overwrote storage from a stale read while this tab still hold the line
+        const b = { ...etatVide(jour), entrees: [{ id: "zz-b", type: "dehors", minutes: 30, date: jour, heure: "07:00",
+                                                   xp: 0, or: 0, gainEcran: 0, domaine: "esprit" }] };
+        m.set(CLE, JSON.stringify(b));
+        s.surStockage(CLE);
+        const types = JSON.parse(m.get(CLE)!).entrees.map((e: { type: string }) => { return e.type; });
+        expect(types).toContain("pomodoro"); 
+        expect(types).toContain("dehors");  
+        // Verify no write-back loop when another tab writes identical data in another format
+        const renvoi = JSON.stringify(JSON.parse(m.get(CLE)!), null, 1);
+        m.set(CLE, renvoi);
+        s.surStockage(CLE);
+        expect(m.get(CLE)).toBe(renvoi);
+    });
+
 
     it("never lets an old tab overwrite the state of a newer version", async () =>
     {
