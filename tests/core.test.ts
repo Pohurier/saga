@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat, Pesee } from "../src/core/types";
 import { estHeure, estJour, etatDepuis, etatVide, modeDu, reglages, reglageValide } from "../src/core/etat";
-import { fusionner } from "../src/core/fusion";
+import { fusionner, importerSauvegarde } from "../src/core/fusion";
+import { supprimable } from "../src/core/defis";
 import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, rang, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
@@ -1395,6 +1396,35 @@ describe("notebook csv, read and written", () =>
         const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
         expect(c.csv.split("\n").slice(0, 3)).toEqual([ENTETE, "2026-11-24,70.7,,,,,,,appli",
                                                        "2026-11-25,70.4,,,,,,,sure"]);
+    });
+});
+
+
+describe("what the user may take back", () =>
+{
+    it("never merges a backup of another profile", () =>
+    {
+        const alice = { ...etatVide("2026-11-20"), profil: "alice" };
+        const bob = { ...etatVide("2026-11-20"), profil: "bob" };
+        expect(() => { return importerSauvegarde(alice, bob); }).toThrow(/profil bob, pas de alice/);
+        expect(importerSauvegarde(alice, { ...alice }).profil).toBe("alice");
+        expect(importerSauvegarde(etatVide("2026-11-20"), bob).profil).toBe("bob");
+    });
+
+    it("keeps the delete button off bonuses and off challenges the journal checks", () =>
+    {
+        const e = { ...etatVide("2026-11-20"), sagas: [{ numero: 1, defis: [
+            { id: "auto", titre: "Une randonnée de 3 h ou plus", auto: "rando-3h" },
+            { id: "main", titre: "Finir un webnovel déjà commencé", auto: "webnovel" }] }] };
+        const ligne = (defi: string): Entree =>
+        {
+            return { id: defi, type: "defi", saga: 1, defi, date: "2026-11-21", heure: "09:00", xp: 60, or: 0,
+                     gainEcran: 0, domaine: "esprit" };
+        };
+        expect(supprimable(ligne("auto"), e)).toBe(false);
+        expect(supprimable(ligne("main"), e)).toBe(true);
+        expect(supprimable({ ...ligne("x"), type: "bonus", cle: "k", raison: "r" } as Entree, e)).toBe(false);
+        expect(supprimable({ ...ligne("y"), type: "yeux" } as Entree, e)).toBe(true);
     });
 });
 

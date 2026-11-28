@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Etat, Mode, PeriodeMode, Pesee, Reglages, SyncGithub } from "../core/types";
 import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
 import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
-import { fusionner } from "../core/fusion";
+import { importerSauvegarde } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
 import { cheminsDuProfil, destination, importerHistorique, lireCsv, lireCsvDistant, nouvelleDestination,
          profilValide } from "../core/sync";
@@ -295,7 +295,7 @@ function Sauvegarde()
         {
             try 
             {
-                remplacer(fusionner(lireEtat(), etatDepuis(texte, aujour())), "Sauvegarde fusionnée");
+                remplacer(importerSauvegarde(lireEtat(), etatDepuis(texte, aujour())), "Sauvegarde fusionnée");
             }
             catch (err) { toast(`Import impossible : ${(err as Error).message}`); }
         }
@@ -334,6 +334,46 @@ function options(valeurs: number[]): { v: number; l: string }[]
 }
 
 
+// One setting field. Its text is its own while typed : a redraw from a sync or another tab
+// reaches it only when it wasn't touched, like the sync form
+function ChampReglage({ c, valeur }: { c: (typeof CHAMPS)[number]; valeur: string })
+{
+    const [v, setV] = useState(valeur);
+    const precedent = useRef(valeur);
+    useEffect(() =>
+    {
+        const avant = precedent.current;
+        precedent.current = valeur;
+        setV((x) => { return x === avant ? valeur : x; });
+    }, [valeur]);
+    return (
+        <input {...(c.type ? { type: c.type } : { type: "text" as const, inputMode: "decimal" as const })}
+               value={v}
+               onInput={(e) => { setV(e.currentTarget.value); }}
+               onChange={(e) =>
+               {
+                   const brut = e.currentTarget.value.trim();
+                   // An emptied personal field goes back to "not set"
+                   const vide = brut === "" && REGLAGES_VIDABLES.has(c.k);
+                   const val = vide ? null : c.type ? brut : nombre(brut);
+                   // A value out of its range leaves the setting as it was
+                   if (!reglageValide(c.k, val))
+                   {
+                       const b = BORNES_REGLAGES[c.k];
+                       toast(Array.isArray(b) ? `${c.l} : entre ${b[0]} et ${b[1]}, réglage inchangé`
+                                              : `${c.l} : valeur invalide`);
+                       setV(valeur);
+                       return;
+                   }
+                   // Back in step with what is saved : later changes from elsewhere reach it again
+                   setV(String(val ?? ""));
+                   muter((x) => { return { ...x, reglages: { ...x.reglages, [c.k]: val },
+                                          reglagesMaj: Date.now() }; }, ["Réglage enregistré"]);
+               }} />
+    );
+}
+
+
 function Parametres()
 {
     const etat = useEtat();
@@ -344,27 +384,7 @@ function Parametres()
             <div class="grille-2">
                 {CHAMPS.map((c) => { return (
                     <Champ label={c.l}>
-                        <input {...(c.type ? { type: c.type } : { type: "text" as const,
-                            inputMode: "decimal" as const })}
-                               value={String(r[c.k] ?? "")}
-                               onChange={(e) =>
-                               {
-                                   const brut = e.currentTarget.value.trim();
-                                   // An emptied personal field goes back to "not set"
-                                   const vide = brut === "" && REGLAGES_VIDABLES.has(c.k);
-                                   const val = vide ? null : c.type ? brut : nombre(brut);
-                                   // A value out of its range leaves the setting as it was
-                                   if (!reglageValide(c.k, val))
-                                   {
-                                       const b = BORNES_REGLAGES[c.k];
-                                       toast(Array.isArray(b) ? `${c.l} : entre ${b[0]} et ${b[1]}, réglage inchangé`
-                                                              : `${c.l} : valeur invalide`);
-                                       e.currentTarget.value = String(r[c.k] ?? "");
-                                       return;
-                                   }
-                                   muter((x) => { return { ...x, reglages: { ...x.reglages, [c.k]: val },
-                                                          reglagesMaj: Date.now() }; }, ["Réglage enregistré"]);
-                               }} />
+                        <ChampReglage c={c} valeur={String(r[c.k] ?? "")} />
                     </Champ>
                 ); })}
             </div>
