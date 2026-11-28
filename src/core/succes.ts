@@ -118,7 +118,7 @@ export const SUCCES: DefSucces[] = [
     { id: "retour-5", titre: "Phénix", detail: "Accomplir 5 quêtes de retour",
       test: (e) => { return quetes(e) >= 5; } },
     { id: "prevoyante", titre: { f: "Prévoyante", m: "Prévoyant" }, detail: "Préparer une perturbation à l'avance",
-      test: (e) => { return e.modes.some((m) => { return m.planifie; }); } },
+      test: (e, j) => { return e.modes.some((m) => { return m.planifie && m.debut <= j; }); } },
     { id: "bande-4", titre: "Le bon rythme", detail: "4 semaines dans la bande 0,5-1 kg/sem", 
       test: (e) =>
       {

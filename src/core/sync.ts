@@ -191,11 +191,24 @@ export function cellules(l: string): string[]
 }
 
 
+// A cell of the notebook as a number. A French spreadsheet writes "31,5" in quotes : read as
+// 31.5, never as NaN
+export function nombreCsv(s: string | undefined): number | undefined
+{
+    const t = (s ?? "").trim().replace(/^"(.*)"$/, "$1").replace(",", ".");
+    return t !== "" && Number.isFinite(Number(t)) ? Number(t) : undefined;
+}
+
+
 // The 5 measures of a line as the app writes them : a correction differs here, a
-// rewrite of 70.70 as 70.7 doesn't
+// rewrite of 70.70 as 70.7 or of "70,7" doesn't
 function mesures(l: string): string
 {
-    return cellules(l).slice(1, 6).map((c) => { return c.trim() === "" ? "" : f1(Number(c)); }).join(",");
+    return cellules(l).slice(1, 6).map((c) =>
+    {
+        const v = nombreCsv(c);
+        return v === undefined ? "" : f1(v);
+    }).join(",");
 }
 
 export interface Completion { csv: string; ajoutees: string[]; corrigees: string[]; retirees: string[] }
@@ -208,7 +221,9 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
 {
     // The notebook leaves rows of bare commas, they carry nothing
     const lignes = lignesDe(csv).filter((l) => { return l.trim() !== "" && !/^,+$/.test(l); });
-    const entete = lignes.shift()
+    // A file whose 1st line is already a day has lost its header : that line is a weigh-in
+    const sansEntete = lignes.length > 0 && estJour(cellules(lignes[0])[0]);
+    const entete = (sansEntete ? undefined : lignes.shift())
         ?? "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
     const parDate = new Map(pesees.map((p) => { return [p.date, p]; }));
     const enlever = new Set(retraits);
@@ -256,7 +271,7 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
             r.ajoutees.push(p.date);
         }
     }
-    gardees.sort((a, b) => { return a.slice(0, 10).localeCompare(b.slice(0, 10)); });
+    gardees.sort((a, b) => { return cellules(a)[0].localeCompare(cellules(b)[0]); });
     // The file keeps its own line ends : a csv saved by a spreadsheet would otherwise come back
     // with every line changed. The byte order mark still goes, R would read it into the 1st header
     const fin = csv.includes("\r\n") ? "\r\n" : "\n";
@@ -395,12 +410,7 @@ export function cheminsDuProfil(profil: string): { cheminEtat: string; cheminCsv
 // notebook history. depuis names the journal they were read from, they're already in it
 export function lireCsv(csv: string, depuis?: string): Pesee[]
 {
-    // A French spreadsheet writes "31,5" in quotes : read as a number, never as NaN
-    const n = (s: string | undefined) =>
-    {
-        const t = (s ?? "").trim().replace(/^"(.*)"$/, "$1").replace(",", ".");
-        return t !== "" && Number.isFinite(Number(t)) ? Number(t) : undefined;
-    };
+    const n = nombreCsv;
     // One weigh-in per day, the last line of the notebook wins : 3 lines of the same day
     // would weight that day 3 times in the 7 day mean
     const parJour = new Map<string, Pesee>();
@@ -419,6 +429,18 @@ export function lireCsv(csv: string, depuis?: string): Pesee[]
         }
     }
     return [...parJour.values()].sort((a, b) => { return a.date.localeCompare(b.date); });
+}
+
+
+// Notebook weigh-ins added to the state : a day the app knows keeps its value, a day deleted
+// in the app stays deleted while the csv still holds it
+export function importerHistorique(etat: Etat, pesees: Pesee[]): { etat: Etat; n: number }
+{
+    const connues = new Set(etat.pesees.map((p) => { return p.date; }));
+    const retireLe = new Map((etat.peseesRetirees ?? []).map((r) => { return [r.date, r.maj]; }));
+    const neuves = pesees.filter((p) => { return !connues.has(p.date) && p.maj > (retireLe.get(p.date) ?? -1); });
+    const toutes = [...etat.pesees, ...neuves].sort((a, b) => { return a.date.localeCompare(b.date); });
+    return { etat: { ...etat, pesees: toutes }, n: neuves.length };
 }
 
 

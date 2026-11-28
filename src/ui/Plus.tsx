@@ -5,7 +5,8 @@ import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useE
 import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
-import { cheminsDuProfil, destination, lireCsv, lireCsvDistant, nouvelleDestination, profilValide } from "../core/sync";
+import { cheminsDuProfil, destination, importerHistorique, lireCsv, lireCsvDistant, nouvelleDestination,
+         profilValide } from "../core/sync";
 import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
@@ -132,12 +133,9 @@ function importerPesees(pesees: Pesee[])
     let n = 0;
     muter((e) =>
     {
-        const connues = new Set(e.pesees.map((p) => { return p.date; }));
-        const neuves = pesees.filter((p) => { return !connues.has(p.date); });
-        n = neuves.length;
-        const toutes = [...e.pesees, ...neuves];
-        toutes.sort((a, b) => { return a.date.localeCompare(b.date); });
-        return { ...e, pesees: toutes };
+        const r = importerHistorique(e, pesees);
+        n = r.n;
+        return r.etat;
     });
     toast(`${n} pesées d'historique importées`);
 }

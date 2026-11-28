@@ -153,6 +153,19 @@ describe("store", () =>
         expect(xp).toBe(25);
     });
 
+    it("sends a merged backup at the next sync", async () =>
+    {
+        vi.useFakeTimers();
+        const e = { ...etatVide(jour), sync: { jeton: "jeton-de-test", depot: "compte/donnees", branche: "main",
+                                              cheminEtat: "data/saga/alice.json", cheminCsv: "" } };
+        stockage({ [CLE]: JSON.stringify(e) });
+        const s = await magasin();
+        expect(s.synchroAEnvoyer()).toBe(false);
+        s.remplacer(s.lireEtat(), "Sauvegarde fusionnée");
+        expect(s.synchroAEnvoyer()).toBe(true);
+        vi.useRealTimers();
+    });
+
     it("unticks the step when its journal line is deleted", async () =>
     {
         const e = { ...etatVide(jour), projets: [{ id: "p", titre: "Article", domaine: "forge" as const,
