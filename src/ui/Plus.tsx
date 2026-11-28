@@ -5,7 +5,7 @@ import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useE
 import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
-import { lireCsv, lireCsvDistant, nouvelleDestination } from "../core/sync";
+import { destination, lireCsv, lireCsvDistant, nouvelleDestination } from "../core/sync";
 import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
@@ -212,7 +212,7 @@ function Synchro()
             {etat.sync?.jeton && etat.sync.cheminCsv && (
                 <button type="button" class="lien" onClick={async () =>
                 {
-                    try { importerPesees(lireCsv(await lireCsvDistant(etat.sync!))); }
+                    try { importerPesees(lireCsv(await lireCsvDistant(etat.sync!), destination(etat.sync!))); }
                     catch (err) { toast(`Échec : ${(err as Error).message.slice(0, 140)}`); }
                 }}>Importer l'historique des pesées depuis Snotra</button>
             )}
