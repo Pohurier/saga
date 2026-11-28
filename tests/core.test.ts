@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat, Pesee } from "../src/core/types";
-import { etatDepuis, etatVide, modeDu, reglages, reglageValide } from "../src/core/etat";
+import { estHeure, estJour, etatDepuis, etatVide, modeDu, reglages, reglageValide } from "../src/core/etat";
 import { fusionner } from "../src/core/fusion";
 import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, rang, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
@@ -308,10 +308,10 @@ describe("settlement", () =>
     it("celebrates a weight milestone only when crossed during use", () =>
     {
         let e = etatVide("2026-11-01");
-        e = { ...e, pesees: pesees("2026-11-01", 20, 100.8, -0.1) };
+        // A week at 106 kg before the install : 105 was crossed before, it earns nothing
+        e = { ...e, pesees: [...pesees("2026-10-20", 7, 106, 0), ...pesees("2026-11-01", 20, 100.8, -0.1)] };
         const r = regler(e, "2026-11-20").etat;
-        expect(bonus(r, "palier:")).toContain("palier:100");
-        expect(bonus(r, "palier:")).not.toContain("palier:95");
+        expect(bonus(r, "palier:")).toEqual(["palier:100"]);
     });
 
 
@@ -540,7 +540,7 @@ const ENTETE = "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,
 
 function etatSynchro(): Etat
 {
-    return { ...etatVide("2026-11-20"), sync: { jeton: JETON, depot: "compte/donnees", branche: "main",
+    return { ...etatVide("2026-11-20"), sync: { jeton: JETON, depot: "compte/donnees", branche: "main", profil: "alice",
         cheminEtat: "data/saga_etat.json", cheminCsv: "data/journal_quotidien.csv" } };
 }
 
@@ -1162,6 +1162,14 @@ describe("profiles sharing one private repository", () =>
         expect(nouvelleDestination(etatVide("2026-11-20"), { ...s, profil: "bob" }).profil).toBe("bob");
     });
 
+    it("never syncs without a profile, 2 empty ones would share a file", async () =>
+    {
+        const g = fauxGithub(true, {});
+        const sans = { ...etatSynchro(), sync: { ...etatSynchro().sync!, profil: undefined } };
+        await expect(synchroniser(sans)).rejects.toThrow(/Aucun profil/);
+        expect(g.appel).not.toHaveBeenCalled();
+    });
+
     it("refuses to merge the remote state of another profile", async () =>
     {
         const autre = { ...etatVide("2026-11-20"), profil: "bob" };
@@ -1223,5 +1231,45 @@ describe("csv columns, line ends and weight milestones", () =>
         e = { ...e, pesees: pesees("2026-11-01", 30, 88.6, -0.2) };
         const paliers = bonus(regler(e, "2026-11-30").etat, "palier:");
         expect(paliers).toEqual(["palier:85"]);
+    });
+});
+
+
+describe("days, hours and handwritten csv lines", () =>
+{
+    it("reads days of the 2000s only and well formed hours", () =>
+    {
+        expect(estJour("1000-01-01")).toBe(false);
+        expect(estJour("9999-12-31")).toBe(false);
+        expect(estJour("2026-11-27")).toBe(true);
+        expect(estHeure("9:00")).toBe(false);
+        expect(estHeure("09:00")).toBe(true);
+        expect(estHeure("24:00")).toBe(false);
+        const e = etatDepuis(JSON.stringify({ version: 1, creeLe: "1000-01-01", entrees: [
+            { id: "a", type: "yeux", date: "2026-11-02", heure: "9:00", or: 1e300 }] }), "2026-11-30");
+        expect(e.creeLe).toBe("2026-11-30");
+        expect(e.entrees[0]).toMatchObject({ heure: "00:00", or: 1000 });
+    });
+
+    it("takes the arrival hour as a setting, empty by default", () =>
+    {
+        expect(reglages(etatVide("2026-11-26")).heureArrivee).toBeNull();
+        expect(reglageValide("heureArrivee", "08:30")).toBe(true);
+        expect(reglageValide("heureArrivee", "8h30")).toBe(false);
+        expect(reglageValide("heureArrivee", null)).toBe(true);
+    });
+
+    it("reads a quoted decimal comma from the notebook", () =>
+    {
+        const p = lireCsv('2026-11-24,"98,0",,,,,,,sure\n2026-11-25,97.5,"31,5",,,,,,sure\n');
+        expect(p.map((x) => { return [x.poids, x.fat]; })).toEqual([[98, undefined], [97.5, 31.5]]);
+    });
+
+    it("never makes a handwritten line without source removable by correcting it", () =>
+    {
+        const csv = `${ENTETE}\n2026-11-24,70.7,,,,,,,\n`;
+        const corrige = completerCsv(csv, [{ date: "2026-11-24", poids: 98, maj: 2 }]).csv;
+        expect(corrige).toContain("2026-11-24,98.0,,,,,,,\n");
+        expect(completerCsv(corrige, [], ["2026-11-24"]).retirees).toEqual([]);
     });
 });

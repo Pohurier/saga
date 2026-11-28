@@ -38,10 +38,17 @@ function objet(x: unknown): x is Brut
     return typeof x === "object" && x !== null && !Array.isArray(x);
 }
 
+// Verify calendar validity by round-tripping through Date to reject impossible dates like Feb 31
+// Limit to the 2000s because year 1000 makes 53 000 weeks to settle and 10000 sorts before 9999
 export function estJour(x: unknown): x is Jour
 {
-    // A 31st of February has the shape but no such day : the round trip through the calendar tells
-    return typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && versJour(versDate(x)) === x;
+    return typeof x === "string" && /^20\d{2}-\d{2}-\d{2}$/.test(x) && versJour(versDate(x)) === x;
+}
+
+// HH:MM with leading zeros because day lines are sorted chronologically as text
+export function estHeure(x: unknown): x is string
+{
+    return typeof x === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
 }
 
 function fini(x: unknown, defaut = 0): number
@@ -123,9 +130,10 @@ function entreeLue(x: Brut): Entree | null
         return null;
     }
     // The richest real line is worth 120 XP : beyond 1000 it's a damaged one
-    const e: Brut = { ...x, xp: Math.min(1000, Math.max(0, fini(x.xp))), or: Math.max(0, fini(x.or)),
+    // Gold follows the same cap : at best 1 cent per XP, 1000 cents on one line
+    const e: Brut = { ...x, xp: Math.min(1000, Math.max(0, fini(x.xp))), or: Math.min(1000, Math.max(0, fini(x.or))),
                       gainEcran: Math.max(0, fini(x.gainEcran)),
-                      heure: texte(x.heure) ? x.heure : "00:00",
+                      heure: estHeure(x.heure) ? x.heure : "00:00",
                       domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine };
     for (const k of ["minutes", "cout"])
     {
@@ -156,6 +164,10 @@ export function reglageValide<K extends keyof Reglages>(k: K, v: unknown): v is 
     if (b === "accord")
     {
         return v === "f" || v === "m";
+    }
+    if (b === "heure")
+    {
+        return estHeure(v);
     }
     return typeof v === "number" && Number.isFinite(v) && v >= b[0] && v <= b[1];
 }

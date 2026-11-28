@@ -193,4 +193,5 @@ export interface Reglages
     dateCible: Jour | null;
     debutSagas: Jour | null; // Empty : the Monday of the week the app was installed
     accord: "f" | "m"; // Grammatical gender of ranks, achievements and a few sentences
+    heureArrivee: string | null; // HH:MM the punctuality habit aims at, empty until set
 }

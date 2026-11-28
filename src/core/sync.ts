@@ -231,7 +231,6 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
             {
                 suite.push("");
             }
-            suite[2] = suite[2].trim() || "appli";
             const neuve = ligneCsv(p, suite);
             const corrigee = mesures(neuve) !== mesures(l);
             gardees.push(corrigee ? neuve : l);
@@ -278,6 +277,12 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
         throw new Error("Le journal Snotra et le fichier d'état sont le même fichier : "
                       + "donne-leur deux chemins différents.");
     }
+    // Require a profile name before syncing to prevent 2 empty profiles from overwriting the same file
+    const qui = s.profil ?? local.profil;
+    if (!qui || !profilValide(qui))
+    {
+        throw new Error("Aucun profil réglé : choisis-en un dans les réglages de synchro, puis synchronise.");
+    }
     await verifierPrive(s);
     const distantFichier = await lire(s, s.cheminEtat);
     let etat = local;
@@ -285,8 +290,7 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     {
         const distant = etatDepuis(distantFichier.contenu, local.creeLe);
         // 2 people share the repository : a state file of another profile is never merged into this one
-        const qui = s.profil ?? local.profil;
-        if (qui && distant.profil && distant.profil !== qui)
+        if (distant.profil && distant.profil !== qui)
         {
             throw new Error(`${s.cheminEtat} appartient au profil ${distant.profil}, pas à ${qui}. `
                           + "Vérifie le fichier d'état dans les réglages de synchro.");
@@ -389,18 +393,23 @@ export function cheminsDuProfil(profil: string): { cheminEtat: string; cheminCsv
 // notebook history. depuis names the journal they were read from, they're already in it
 export function lireCsv(csv: string, depuis?: string): Pesee[]
 {
-    const n = (s: string) => { return s === "" ? undefined : Number(s); };
+    // A French spreadsheet writes "31,5" in quotes : read as a number, never as NaN
+    const n = (s: string | undefined) =>
+    {
+        const t = (s ?? "").trim().replace(/^"(.*)"$/, "$1").replace(",", ".");
+        return t !== "" && Number.isFinite(Number(t)) ? Number(t) : undefined;
+    };
     // One weigh-in per day, the last line of the notebook wins : 3 lines of the same day
     // would weight that day 3 times in the 7 day mean
     const parJour = new Map<string, Pesee>();
     for (const l of lignesDe(csv))
     {
-        const c = l.split(",");
+        const c = cellules(l);
         if (!estJour(c[0]))
         {
             continue;
         }
-        const p = { date: c[0], poids: Number(c[1]), fat: n(c[2]), eau: n(c[3]), muscles: n(c[4]), os: n(c[5]),
+        const p = { date: c[0], poids: n(c[1]) ?? NaN, fat: n(c[2]), eau: n(c[3]), muscles: n(c[4]), os: n(c[5]),
                     maj: 0, ...(depuis ? { exporteeVers: depuis } : {}) } as Pesee;
         if (Number.isFinite(p.poids) && p.poids >= POIDS_MIN && p.poids <= POIDS_MAX)
         {
