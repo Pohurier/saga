@@ -68,7 +68,7 @@ export function App()
             <header class="entete">
                 <div class="entete-ligne">
                     <div>
-                        <div class="rang">{rang(n.niveau)}</div>
+                        <div class="rang">{rang(etat, n.niveau)}</div>
                         <div class="niveau">Niveau {n.niveau} - {xp.toLocaleString("fr-FR")} XP</div>
                     </div>
                     {mode !== "normal" && (

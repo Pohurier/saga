@@ -3,11 +3,11 @@
 import { useState } from "preact/hooks";
 import type { Recompense, Revision, Saga } from "../core/types";
 import { aujour, muter, noter, toast, useEtat } from "./store";
-import { bornesSaga, euros, niveau, orDisponible, orDuMois, rang, sagaDu, series, xpParDomaine,
+import { accorde, bornesSaga, euros, niveau, orDisponible, orDuMois, rang, sagaDu, series, xpParDomaine,
         xpTotal } from "../core/bilan";
 import { CATALOGUE_DEFIS, defCatalogue } from "../core/defis";
 import { propositionRevision } from "../core/reglement";
-import { SUCCES } from "../core/succes";
+import { SUCCES, titreSucces } from "../core/succes";
 import { nouvelId, reglages } from "../core/etat";
 import { joli } from "../core/dates";
 import { RANGS, RUNES, XP } from "../config";
@@ -21,9 +21,9 @@ function Progression()
     const n = niveau(xp);
     const dom = xpParDomaine(etat);
     const prochain = RANGS.find((r) => { return r.niveau > n.niveau; });
-    const suivant = prochain ? ` Rang suivant : ${prochain.titre} au niveau ${prochain.niveau}.` : "";
+    const suivant = prochain ? ` Rang suivant : ${accorde(etat, prochain.titre)} au niveau ${prochain.niveau}.` : "";
     return (
-        <Carte titre={`${rang(n.niveau)} - niveau ${n.niveau}`} rune="ᛋ">
+        <Carte titre={`${rang(etat, n.niveau)} - niveau ${n.niveau}`} rune="ᛋ">
             <Barre valeur={n.dans} max={n.pour} />
             <p class="aide">{n.pour - n.dans} XP avant le niveau {n.niveau + 1}.{suivant} L'XP ne baisse jamais.</p>
             <div class="runes">
@@ -136,11 +136,19 @@ function SagaCourante()
 
     return (
         <Carte titre={`Saga ${numero}`} rune="ᚱ">
-            <p class="aide">
-                Du {joli(enCours.debut)} au {joli(enCours.fin)}, jour {enCours.jour}/{enCours.duree}.
-                Trois défis à choisir, +{XP.defi} XP chacun.
-            </p>
-            <Barre valeur={enCours.jour} max={enCours.duree} ton="givre" />
+            {enCours.avant ? (
+                <p class="aide">
+                    La première saga commence le {joli(enCours.debut)}. Choisis déjà trois défis, +{XP.defi} XP chacun.
+                </p>
+            ) : (
+                <>
+                    <p class="aide">
+                        Du {joli(enCours.debut)} au {joli(enCours.fin)}, jour {enCours.jour}/{enCours.duree}.
+                        Trois défis à choisir, +{XP.defi} XP chacun.
+                    </p>
+                    <Barre valeur={enCours.jour} max={enCours.duree} ton="givre" />
+                </>
+            )}
             {revision && (
                 <div class="revision">
                     <strong>Révision du budget plaisir</strong>
@@ -171,7 +179,7 @@ function SagaCourante()
                                 </div>
                             ) : (
                                 <label>
-                                    <input type="checkbox" checked={ok} disabled={ok}
+                                    <input type="checkbox" checked={ok} disabled={ok || enCours.avant}
                                            onChange={() => noter({ type: "defi", date: ceJour, saga: numero,
                                                                   defi: d.id })} />
                                     <span class="defi-titre">{d.titre}</span>
@@ -306,7 +314,7 @@ function HautsFaits()
             <ul class="succes">
                 {SUCCES.map((s) => { return (
                     <li class={obtenus.has(s.id) ? "obtenu" : ""}>
-                        <strong>{s.titre}</strong>
+                        <strong>{titreSucces(etat, s)}</strong>
                         <span class="aide">{s.detail}{obtenus.has(s.id) ? ` - ${joli(obtenus.get(s.id)!)}` : ""}</span>
                     </li>
                 ); })}

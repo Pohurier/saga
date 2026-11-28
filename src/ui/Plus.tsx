@@ -5,8 +5,8 @@ import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useE
 import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
-import { destination, lireCsv, lireCsvDistant, nouvelleDestination } from "../core/sync";
-import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT } from "../config";
+import { cheminsDuProfil, destination, lireCsv, lireCsvDistant, nouvelleDestination } from "../core/sync";
+import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
 // owner/name of a GitHub repository, the characters GitHub allow in each
@@ -143,19 +143,29 @@ function importerPesees(pesees: Pesee[])
 }
 
 
-// TODO : the token sits in localStorage, readable by every page of the same origin. On a
-// shared Pages domain an other app of the account could read it : a dedicated origin is the real fix
+// The token sits in localStorage, readable by every page of the same origin : the app is served
+// from its own origin (saga.pohu.dev, README) so no other project shares it
 function Synchro()
 {
     const etat = useEtat();
-    const s = etat.sync ?? { jeton: "", depot: "", branche: "main", cheminEtat: "data/saga_etat.json",
-                            cheminCsv: "data/journal_quotidien.csv" };
+    const s = etat.sync ?? { jeton: "", depot: "", branche: "main", profil: etat.profil ?? "",
+                            ...cheminsDuProfil(etat.profil ?? "profil") };
     const [v, setV] = useState(s);
     const [occupe, setOccupe] = useState(false);
     // A pasted path or token often holds a stray space
     const poser = (cle: "depot" | "branche" | "cheminEtat" | "cheminCsv" | "jeton") =>
     {
         return (e: { currentTarget: HTMLInputElement }) => { setV({ ...v, [cle]: e.currentTarget.value.trim() }); };
+    };
+    // The paths follow the profile while they're still its defaults, a hand-typed path stays
+    const poserProfil = (e: { currentTarget: HTMLInputElement }) =>
+    {
+        const profil = e.currentTarget.value.trim().toLowerCase();
+        const avant = cheminsDuProfil(v.profil || "profil");
+        const apres = cheminsDuProfil(profil || "profil");
+        setV({ ...v, profil,
+               cheminEtat: v.cheminEtat === avant.cheminEtat ? apres.cheminEtat : v.cheminEtat,
+               cheminCsv: v.cheminCsv === avant.cheminCsv ? apres.cheminCsv : v.cheminCsv });
     };
     const lancer = async () =>
     {
@@ -166,22 +176,36 @@ function Synchro()
     // The time of the last sync stays with the device, the form never holds it
     const enregistrer = () =>
     {
-        muter((e) => { return nouvelleDestination(e, v); },
-              ["Réglages de synchro enregistrés"]);
+        const reglage = { ...v, profil: v.profil || undefined };
+        // Validate before mutating because a rejected profile must leave settings as they were
+        try
+        {
+            nouvelleDestination(lireEtat(), reglage);
+        }
+        catch (err)
+        {
+            toast((err as Error).message, 10000);
+            return;
+        }
+        muter((e) => { return nouvelleDestination(e, reglage); }, ["Réglages de synchro enregistrés"]);
         synchroniserMaintenant();
     };
     return (
         <Carte titre="Synchronisation GitHub" rune="ᛁ">
             <p class="aide">
-                L'état complet va dans un fichier JSON du dépôt privé de données, et chaque nouvelle pesée est ajoutée
-                au journal de Snotra. Crée un jeton "fine-grained" limité à ce seul dépôt, avec le droit Contents
-                en lecture et écriture.
+                Chaque profil a son fichier d'état et son journal de pesées dans le dépôt privé de données, que
+                plusieurs personnes peuvent partager. Crée un jeton "fine-grained" limité à ce seul dépôt, avec le
+                droit Contents en lecture et écriture.
             </p>
             <p class="aide">
                 À saisir une seule fois : les réglages et le jeton restent enregistrés dans ce navigateur, et ne sont
                 jamais poussés. Sur téléphone, installe l'appli sur l'écran d'accueil pour que le navigateur ne les
                 efface pas. Il faut les saisir une fois par appareil.
             </p>
+            <Champ label="Profil (prénom, en minuscules)">
+                <input value={v.profil ?? ""} placeholder="alice" required pattern="[a-z0-9][a-z0-9-]{0,39}" maxLength={40}
+                       onInput={poserProfil} />
+            </Champ>
             <Champ label="Dépôt (propriétaire/nom)">
                 <input value={v.depot} placeholder="compte/donnees-saga" required pattern={MOTIF_DEPOT} maxLength={140}
                        onInput={poser("depot")} />
@@ -232,7 +256,8 @@ function Sauvegarde()
         a.href = url;
         a.download = `saga-${aujour()}.json`;
         a.click();
-        URL.revokeObjectURL(url);
+        // HACK : revoked at once, some browsers cancel the download before it starts
+        setTimeout(() => { URL.revokeObjectURL(url); }, 60_000);
     };
     const importer = async (f: File) =>
     {
@@ -267,8 +292,8 @@ function Sauvegarde()
 
 const CHAMPS: { k: keyof Reglages; l: string; type?: "date" }[] = [
     { k: "poidsCible", l: "Poids cible (kg)" },
-    { k: "poidsCibleLong", l: "Cible long terme (kg)" },
     { k: "dateCible", l: "Date de la cible", type: "date" },
+    { k: "poidsCibleLong", l: "Cible long terme (kg)" },
     { k: "ecranBase", l: "Écran offert par jour (min)" },
     { k: "ecranPlafondGain", l: "Écran gagnable par jour (min)" },
     { k: "xpParPlaisir", l: "XP par plaisir gagné" },
@@ -296,18 +321,20 @@ function Parametres()
                     <Champ label={c.l}>
                         <input {...(c.type ? { type: "date" as const } : { type: "text" as const,
                             inputMode: "decimal" as const })}
-                               value={String(r[c.k])}
+                               value={String(r[c.k] ?? "")}
                                onChange={(e) =>
                                {
-                                   const brut = e.currentTarget.value;
-                                   const val = c.type === "date" ? brut : nombre(brut);
+                                   const brut = e.currentTarget.value.trim();
+                                   // An emptied personal field goes back to "not set"
+                                   const vide = brut === "" && REGLAGES_VIDABLES.has(c.k);
+                                   const val = vide ? null : c.type === "date" ? brut : nombre(brut);
                                    // A value out of its range leaves the setting as it was
                                    if (!reglageValide(c.k, val))
                                    {
                                        const b = BORNES_REGLAGES[c.k];
-                                       toast(b === "date" ? `${c.l} : date invalide`
-                                                          : `${c.l} : entre ${b[0]} et ${b[1]}, réglage inchangé`);
-                                       e.currentTarget.value = String(r[c.k]);
+                                       toast(Array.isArray(b) ? `${c.l} : entre ${b[0]} et ${b[1]}, réglage inchangé`
+                                                              : `${c.l} : date invalide`);
+                                       e.currentTarget.value = String(r[c.k] ?? "");
                                        return;
                                    }
                                    muter((x) => { return { ...x, reglages: { ...x.reglages, [c.k]: val },
@@ -316,6 +343,14 @@ function Parametres()
                     </Champ>
                 ); })}
             </div>
+            <Champ label="Accord des titres">
+                <Choix valeur={r.accord} options={[{ v: "f" as const, l: "Elle" }, { v: "m" as const, l: "Il" }]}
+                       onChange={(v) =>
+                       {
+                           muter((x) => { return { ...x, reglages: { ...x.reglages, accord: v },
+                                                  reglagesMaj: Date.now() }; }, ["Réglage enregistré"]);
+                       }} />
+            </Champ>
             <h3>Budget plaisir</h3>
             <div class="grille-2">
                 <Champ label="Plancher / semaine">

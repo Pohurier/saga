@@ -91,30 +91,35 @@ async function adopterSeul(html)
 }
 
 
-// An HTTP error or a failed fetch both fall back on the stored page
+// A weak signal (one bar in the metro) waits this long before the stored page is shown
+const ATTENTE_RESEAU = 4000;
+
+// The page fetched, and a newer build adopted for the next opening
+async function pageReseau(e)
+{
+    const resp = await fetch(e.request);
+    if (resp.ok)
+    {
+        const html = await resp.clone().text();
+        await adopter(html).catch((err) => { console.warn("Saga : nouvelle version pas encore en cache", err); });
+    }
+    return resp;
+}
+
+// An HTTP error, a failed fetch or a network too slow all fall back on the stored page
 async function page(e)
 {
-    let resp;
-    try
+    const deja = await enCache("./");
+    const reseau = pageReseau(e);
+    // Whatever wins the race, the fetch goes on to its end and stores the next build
+    e.waitUntil(reseau.catch(() => { return undefined; }));
+    if (!deja)
     {
-        resp = await fetch(e.request);
+        return reseau;
     }
-    catch (err)
-    {
-        const deja = await enCache("./");
-        if (deja)
-        {
-            return deja;
-        }
-        throw err;
-    }
-    if (!resp.ok)
-    {
-        return (await enCache("./")) ?? resp;
-    }
-    const html = await resp.clone().text();
-    e.waitUntil(adopter(html).catch((err) => { console.warn("Saga : nouvelle version pas encore en cache", err); }));
-    return resp;
+    const delai = new Promise((resoudre) => { setTimeout(() => { resoudre(null); }, ATTENTE_RESEAU); });
+    const resp = await Promise.race([reseau.catch(() => { return null; }), delai]);
+    return resp && resp.ok ? resp : deja;
 }
 
 
