@@ -321,6 +321,8 @@ export function remplacer(neuf: Etat, message?: string)
 {
     etat = neuf;
     muter((e) => { return e; }, message ? [message] : []);
+    // Trigger sync explicitly because muter diffs against the already-merged state
+    planifierSynchro();
 }
 
 

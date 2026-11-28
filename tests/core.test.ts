@@ -6,8 +6,8 @@ import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, rang, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
-import { cheminsDuProfil, completerCsv, destination, lireCsv, nouvelleDestination, profilValide, synchroniser, urlApi,
-        urlDepot } from "../src/core/sync";
+import { cheminsDuProfil, completerCsv, destination, importerHistorique, lireCsv, nouvelleDestination, profilValide,
+        synchroniser, urlApi, urlDepot } from "../src/core/sync";
 import { ajouterJours, lundi } from "../src/core/dates";
 import { SUCCES, titreSucces } from "../src/core/succes";
 
@@ -1284,6 +1284,53 @@ describe("body shares and screen minutes read back", () =>
             pesees: [{ date: "2026-11-02", poids: 80, fat: 250, eau: 55, maj: 1 }] }), "2026-11-30");
         expect(e.entrees[0].gainEcran).toBe(60);
         expect([e.pesees[0].fat, e.pesees[0].eau]).toEqual([undefined, 55]);
+    });
+});
+
+
+describe("notebook csv, read and written", () =>
+{
+    it("never imports back a day deleted in the app", () =>
+    {
+        const e = { ...etatVide("2026-11-20"), pesees: [{ date: "2026-11-23", poids: 70.9, maj: 4 }],
+                    peseesRetirees: [{ date: "2026-11-24", maj: 5 }] };
+        const r = importerHistorique(e, lireCsv(`${ENTETE}\n2026-11-23,71.0,,,,,,,sure\n`
+            + "2026-11-24,70.7,,,,,,,appli\n2026-11-25,70.4,,,,,,,sure\n"));
+        expect(r.n).toBe(1);
+        expect(r.etat.pesees.map((p) => { return [p.date, p.poids]; })).toEqual([["2026-11-23", 70.9],
+                                                                               ["2026-11-25", 70.4]]);
+    });
+
+    it("leaves a line written with a decimal comma as it is when its value holds", () =>
+    {
+        const csv = `${ENTETE}\n2026-11-24,"70,7","24,0",,,,,,sure\n`;
+        const c = completerCsv(csv, [{ date: "2026-11-24", poids: 70.7, fat: 24, maj: 2 }]);
+        expect(c.corrigees).toEqual([]);
+        expect(c.csv).toBe(csv);
+    });
+
+    it("takes a first line holding a day for a weigh-in, not for a header", () =>
+    {
+        const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
+        expect(c.csv.split("\n").slice(0, 3)).toEqual([ENTETE, "2026-11-24,70.7,,,,,,,appli",
+                                                       "2026-11-25,70.4,,,,,,,sure"]);
+    });
+});
+
+
+describe("a plan pays once it begins", () =>
+{
+    it("rewards a planned trip on its first day, never at the declaration", () =>
+    {
+        const e = { ...etatVide("2026-11-20"), modes: [{ id: "t", mode: "voyage" as const, debut: "2026-12-05",
+                                                          fin: "2026-12-08", planifie: true }] };
+        const avant = regler(e, "2026-11-25").etat;
+        expect(bonus(avant, "prepa:")).toEqual([]);
+        expect(champ(avant.succes, "id")).not.toContain("prevoyante");
+        const pendant = regler(avant, "2026-12-05").etat;
+        const prepa = deType(pendant, "bonus").filter((x) => { return x.type === "bonus" && x.cle === "prepa:t"; });
+        expect(champ(prepa, "date")).toEqual(["2026-12-05"]);
+        expect(champ(pendant.succes, "id")).toContain("prevoyante");
     });
 });
 

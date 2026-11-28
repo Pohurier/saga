@@ -107,13 +107,13 @@ export function regler(depart: Etat, aujour: Jour): Reglement
         }
     }
 
-    // A planned disruption is a plan, and planning is rewarded (C2)
+    // Reward planned disruptions (C2) once they actually start, ignoring any trip
+    // called off before its 1st day
     for (const p of etat.modes)
     {
-        if (p.planifie && p.debut > etat.creeLe)
+        if (p.planifie && p.debut > etat.creeLe && p.debut <= aujour)
         {
-            ajoute(p.debut <= aujour ? p.debut : aujour, `prepa:${p.id}`, "Perturbation préparée à l'avance",
-                   XP.modePlanifie, "esprit");
+            ajoute(p.debut, `prepa:${p.id}`, "Perturbation préparée à l'avance", XP.modePlanifie, "esprit");
         }
     }
 
