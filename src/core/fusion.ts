@@ -8,9 +8,42 @@ import { mois } from "./dates";
 const AUCUN_MORT: ReadonlySet<string> = new Set(); 
 
 
+// JSON with the keys sorted at every level : a record typed in a form and the same record read
+// back from the file differ only by key order, they must count as one copy
+function cle(x: unknown): string
+{
+    return JSON.stringify(x, (_, v: unknown) =>
+    {
+        if (!v || typeof v !== "object" || Array.isArray(v))
+        {
+            return v;
+        }
+        return Object.fromEntries(Object.entries(v).sort(([a], [b]) => { return a < b ? -1 : a > b ? 1 : 0; }));
+    });
+}
+
+function parCle(x: unknown, y: unknown): number
+{
+    const a = cle(x);
+    const b = cle(y);
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
 // Union by id, deletions travel as tombstones, keyd records keep the preferred copy
+// Of 2 different copies, the same one whichever device merges : the smaller JSON. Every tie
+// of the merge goes through it and fusionner(a, b) writes the file of fusionner(b, a)
+export function canon<T>(x: T, y: T): T
+{
+    return parCle(x, y) <= 0 ? x : y;
+}
+
+function parId<T extends { id: string }>(x: T, y: T): number
+{
+    return x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
+}
+
 function unionId<T extends { id: string }>(a: T[], b: T[], morts: ReadonlySet<string>,
-    prefere: (x: T, y: T) => T = (x) => { return x; }): T[]
+    prefere: (x: T, y: T) => T = canon): T[]
 {
     const m = new Map<string, T>();
     for (const x of a)
@@ -21,7 +54,8 @@ function unionId<T extends { id: string }>(a: T[], b: T[], morts: ReadonlySet<st
     {
         m.set(y.id, m.has(y.id) ? prefere(m.get(y.id)!, y) : y);
     }
-    return [...m.values()].filter((x) => { return !morts.has(x.id); });
+    // Sorted by id : the ids start with their creation time, the order is the order of creation
+    return [...m.values()].filter((x) => { return !morts.has(x.id); }).sort(parId);
 }
 
 
@@ -34,7 +68,9 @@ function parDate(x: { date: Jour }, y: { date: Jour }): number
 // The copy edited last, the local one on a tie
 function plusNeuf<T extends { maj?: number }>(x: T, y: T): T
 {
-    return (y.maj ?? 0) > (x.maj ?? 0) ? y : x;
+    const mx = x.maj ?? 0;
+    const my = y.maj ?? 0;
+    return mx !== my ? (my > mx ? y : x) : canon(x, y);
 }
 
 
@@ -63,7 +99,7 @@ function plusRecent(x: Projet, y: Projet): Projet
             fy++;
         }
     }
-    return fx >= fy ? x : y;
+    return fx !== fy ? (fx > fy ? x : y) : canon(x, y);
 }
 
 
@@ -84,7 +120,7 @@ function fusionProjet(x: Projet, y: Projet): Projet
             etapes.set(e.id, e);
         }
     }
-    return { ...tete, etapes: [...etapes.values()] };
+    return { ...tete, etapes: [...etapes.values()].sort(parId) };
 }
 
 
@@ -96,15 +132,15 @@ function unionDate<T extends { date: Jour; maj: number }>(a: T[], b: T[],
     for (const x of [...a, ...b])
     {
         const deja = m.get(x.date);
-        // TODO : 2 devices editing the same weigh-in within one millisecond tie on maj and the
-        // local ocpy wins without a look at the values. Rare enough so far, never arbitrated
         if (!deja)
         {
             m.set(x.date, x);
         }
-        else 
+        else
         {
-            m.set(x.date, x.maj > deja.maj ? combine(x, deja) : combine(deja, x)); 
+            // Edited within the same millisecond on 2 devices : the canonical copy, on both
+            const g = x.maj !== deja.maj ? (x.maj > deja.maj ? x : deja) : canon(deja, x);
+            m.set(x.date, combine(g, g === x ? deja : x));
         }
     }
     return [...m.values()].sort(parDate);
@@ -215,8 +251,9 @@ function joursCroises(local: Etat, distant: Etat): Jour[]
             jours.add(e.date);
         }
     }
-    return [...jours];
-} 
+    // In date order whichever side merges : a day scored again reads the days before it
+    return [...jours].sort();
+}
 
 
 function fusionSagas(local: Saga[], distant: Saga[], morts: Set<string>): Saga[]
@@ -248,53 +285,60 @@ export function fusionner(local: Etat, distant: Etat): Etat
     {
         return p.maj > (retireLe.get(p.date) ?? -1);
     });
-    // One revision per date, the 1st of the sorted pair is kept
+    // One revision per date : the canonical one of the day, whichever side brought it
     const revisions: Revision[] = [];
-    for (const r of [...local.budget.revisions, ...distant.budget.revisions].sort(parDate))
+    const toutes = [...local.budget.revisions, ...distant.budget.revisions];
+    for (const r of toutes.sort((x, y) => { return parDate(x, y) || parCle(x, y); }))
     {
         if (!revisions.length || r.date !== revisions[revisions.length - 1].date)
         {
             revisions.push(r);
         }
     }
-    const budget = { ...plusNeuf(local.budget, distant.budget), revisions };
-    const reglagesDistants = (distant.reglagesMaj ?? 0) > (local.reglagesMaj ?? 0);
+    const budgetNeuf = plusNeuf(local.budget, distant.budget);
+    const majIci = local.reglagesMaj ?? 0;
+    const majLabas = distant.reglagesMaj ?? 0;
+    const reglagesDistants = majIci !== majLabas ? majLabas > majIci
+        : canon(local.reglages, distant.reglages) !== local.reglages;
     // One comebck quest per starting day : each device opened its own with its own id
-    const parDebut = new Map<Jour, Quete>();   
+    const parDebut = new Map<Jour, Quete>();
     for (const q of unionId(local.quetes, distant.quetes, morts))
     {
-        const deja = parDebut.get(q.debut);  
+        const deja = parDebut.get(q.debut);
         if (!deja || q.id < deja.id)
         {
             parDebut.set(q.debut, q);
         }
     }
-    const quetes = [...parDebut.values()];
+    const quetes = [...parDebut.values()].sort((x, y) => { return x.debut.localeCompare(y.debut); });
     const gardees = new Set(quetes.map((q) => { return PREFIXE_QUETE + q.id; }));
     const entrees = dedoublonner(unionId(local.entrees, distant.entrees, morts))
         .filter((e) => { return e.type !== "bonus" || !e.cle.startsWith(PREFIXE_QUETE) || gardees.has(e.cle); })
-        .sort((x, y) => { return (x.date + x.heure).localeCompare(y.date + y.heure); });
+        .sort((x, y) => { return (x.date + x.heure + x.id).localeCompare(y.date + y.heure + y.id); });
+    // Field by field, in the order etatDepuis reads them back : a spread of both copies orders the
+    // keys after the side merging, and 2 tabs comparing their merges would rewrite the storage
     let fusion: Etat = {
-        ...distant,
-        ...local,
+        version: 1,
+        creeLe: local.creeLe < distant.creeLe ? local.creeLe : distant.creeLe,
         entrees,
         pesees,
-        peseesRetirees: retraits,
         mensurations: unionDate(local.mensurations, distant.mensurations),
         modes: unionId(local.modes, distant.modes, morts, plusNeuf),
         // Keep the last edited copy - a step unticked or renamed must not come back
         projets: unionId(local.projets, distant.projets, morts, fusionProjet),
-        plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
         recompenses: unionId(local.recompenses, distant.recompenses, morts),
         achats: unionId(local.achats, distant.achats, morts),
         sagas: fusionSagas(local.sagas, distant.sagas, morts),
-        budget,
-        reglages: reglagesDistants ? distant.reglages : local.reglages,
-        reglagesMaj: reglagesDistants ? distant.reglagesMaj : local.reglagesMaj,
+        budget: { plancher: budgetNeuf.plancher, plafond: budgetNeuf.plafond, revisions, maj: budgetNeuf.maj },
         succes: unionId(local.succes, distant.succes, AUCUN_MORT),
         quetes,
-        supprimes: [...morts],
-        creeLe: local.creeLe < distant.creeLe ? local.creeLe : distant.creeLe,
+        supprimes: [...morts].sort(),
+        reglages: reglagesDistants ? distant.reglages : local.reglages,
+        peseesRetirees: retraits,
+        reglagesMaj: reglagesDistants ? distant.reglagesMaj : local.reglagesMaj,
+        profil: local.profil ?? distant.profil,
+        plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
+        sync: local.sync ?? distant.sync,
     };
     // Reconcile points with merged projects when a step is unticked on one device
     // or a project is reopened and loses its closing line
@@ -341,7 +385,7 @@ export function fusionner(local: Etat, distant: Etat): Etat
             aRevoir.add(mois(e.date));
         }
     }
-    for (const m of aRevoir)
+    for (const m of [...aRevoir].sort())
     {
         fusion = replafonnerOr(fusion, m);
     }

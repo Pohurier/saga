@@ -1286,3 +1286,77 @@ describe("body shares and screen minutes read back", () =>
         expect([e.pesees[0].fat, e.pesees[0].eau]).toEqual([undefined, 55]);
     });
 });
+
+
+describe("merge that converges", () =>
+{
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    const j = "2026-11-25";
+
+    // 2 devices diverging on every tie the merge has : same edit time, same settings stamp
+    // same day of revision, an achievement dated apart and deletions crossing
+    function divergents(base: Etat): [Etat, Etat]
+    {
+        const a: Etat = { ...noter(base, { type: "pomodoro", date: j, heure: "09:00" }),
+            pesees: [{ poids: 70.4, date: j, maj: 7 }],
+            budget: { ...base.budget, revisions: [{ date: j, plancher: 2, plafond: 4, raison: "a" }] },
+            reglages: { ecranBase: 30 }, reglagesMaj: 3,
+            succes: [{ id: "premiere", date: j }],
+            supprimes: ["x2", "x1"] };
+        const b: Etat = { ...noter(base, { type: "pomodoro", date: j, heure: "10:00" }),
+            pesees: [{ date: j, maj: 7, poids: 70.9 }],
+            budget: { ...base.budget, revisions: [{ date: j, plancher: 3, plafond: 5, raison: "b" }] },
+            reglages: { ecranBase: 45 }, reglagesMaj: 3,
+            succes: [{ id: "premiere", date: "2026-11-24" }],
+            supprimes: ["x3"] };
+        return [a, b];
+    }
+
+    it("writes the same file from either side, ties included", () =>
+    {
+        const [a, b] = divergents(etatVide("2026-11-20"));
+        expect(JSON.stringify(fusionner(a, b))).toBe(JSON.stringify(fusionner(b, a)));
+        expect(fusionner(a, b).supprimes).toEqual(["x1", "x2", "x3"]);
+    });
+
+    it("picks a tied copy by its values, never by the order of its keys", () =>
+    {
+        const [a, b] = divergents(etatVide("2026-11-20"));
+        const autreOrdre = { ...b, pesees: [{ poids: 70.9, date: j, maj: 7 }] };
+        const memeOrdre = { ...a, pesees: [{ date: j, maj: 7, poids: 70.4 }] };
+        for (const [x, y] of [[a, b], [b, a], [a, autreOrdre], [memeOrdre, b], [autreOrdre, memeOrdre]])
+        {
+            expect(fusionner(x, y).pesees[0].poids).toBe(70.4);
+        }
+    });
+
+    it("reads back a state it wrote without a byte changed", () =>
+    {
+        const [a, b] = divergents(etatVide("2026-11-20"));
+        const une = JSON.stringify(etatDepuis(JSON.stringify(fusionner(a, b)), "2026-11-30"));
+        expect(JSON.stringify(etatDepuis(une, "2026-11-30"))).toBe(une);
+    });
+
+    it("stops writing once 2 devices took each other's lines", async () =>
+    {
+        const g = fauxGithub(true, { "data/journal_quotidien.csv": { texte: `${ENTETE}\n`, sha: "c1" } });
+        let [a, b] = divergents(etatSynchro());
+        a = (await synchroniser(a)).etat;
+        b = (await synchroniser(b)).etat;
+        a = (await synchroniser(a)).etat;
+        const avant = g.ecritures.length;
+        for (let i = 0; i < 2; i++)
+        {
+            b = (await synchroniser(b)).etat;
+            a = (await synchroniser(a)).etat;
+        }
+        expect(g.ecritures.slice(avant)).toEqual([]);
+        expect(JSON.stringify({ ...a, sync: undefined })).toBe(JSON.stringify({ ...b, sync: undefined }));
+        // Weigh-in entered between 2 syncs - its device pushes it and the peer has nothing to add
+        a = (await synchroniser({ ...a, pesees: [...a.pesees, { poids: 70.2, maj: 9, date: "2026-11-26" }] })).etat;
+        const apres = g.ecritures.length;
+        b = (await synchroniser(b)).etat;
+        expect(g.ecritures.slice(apres)).toEqual([]);
+    });
+});

@@ -339,14 +339,16 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
                    + `${c.retirees.length} retirées. `;
         }
     }
-    // The token nver leaves the device
-    const aPousser = JSON.stringify({ ...etat, sync: undefined } satisfies Etat, null, 1);
+    // The token nver leaves the device. Pushed and kept as any device reads it back : a record
+    // typed here still has the key order of its form, the next device would rewrite the file for it
+    const relu = etatDepuis(JSON.stringify({ ...etat, sync: undefined } satisfies Etat), local.creeLe);
+    const aPousser = JSON.stringify(relu, null, 1);
     // Skip commit if nothing changed on either side
     if (aPousser !== distantFichier?.contenu)
     {
         await ecrire(s, s.cheminEtat, aPousser, distantFichier?.sha, "data : sync app state");
     }
-    etat = { ...etat, sync: { ...s, derniere: Date.now() } };
+    etat = { ...relu, sync: { ...s, derniere: Date.now() } };
     return { etat, resume: resume + "État synchronisé." };
 }
 
