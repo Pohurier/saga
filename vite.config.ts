@@ -38,7 +38,8 @@ function versionDuWorker(): Plugin
 }
 
 // Published page talks only to GitHub (build only, npm run dev injects styles inline)
-const CSP = "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self'; img-src 'self' data:";
+const CSP = "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self'; img-src 'self' data:; base-uri 'self'; "
+    + "form-action 'self'";
 
 function politique(): Plugin
 {

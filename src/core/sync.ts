@@ -211,7 +211,16 @@ function mesures(l: string): string
     }).join(",");
 }
 
-export interface Completion { csv: string; ajoutees: string[]; corrigees: string[]; retirees: string[] }
+// douteuses : days of a line left as written, its quotes don't pair up
+export interface Completion { csv: string; ajoutees: string[]; corrigees: string[]; retirees: string[];
+                              douteuses: string[] }
+
+
+// An unpaired quote leaves the split of a line uncertain : rewritten, it would lose its own columns
+function douteuse(l: string): boolean
+{
+    return (l.split("\"").length - 1) % 2 === 1;
+}
 
 
 // Bring the csv in line with the weigh-ins : new days appended, a corrected day rewritten
@@ -227,16 +236,33 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
         ?? "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
     const parDate = new Map(pesees.map((p) => { return [p.date, p]; }));
     const enlever = new Set(retraits);
-    const r: Completion = { csv: "", ajoutees: [], corrigees: [], retirees: [] };
+    const r: Completion = { csv: "", ajoutees: [], corrigees: [], retirees: [], douteuses: [] };
     const vues = new Set<string>();
     const gardees: string[] = [];
+    const sures = new Set(lignes.filter((l) => { return !douteuse(l); }).map((l) => { return cellules(l)[0]; }));
     for (const l of lignes)
     {
         const c = cellules(l);
         const p = parDate.get(c[0]);
+        if (douteuse(l))
+        {
+            // Kept as written. The app's line goes right before it, once : R keeps the 1st
+            // line of a day
+            if (p && !sures.has(c[0]) && !vues.has(c[0]))
+            {
+                gardees.push(ligneCsv(p));
+                r.ajoutees.push(p.date);
+            }
+            if (p)
+            {
+                vues.add(c[0]);
+            }
+            gardees.push(l);
+            r.douteuses.push(c[0]);
+        }
         // Rewrite every line of a corrected day, not just the 1st one, because a reader
         // keeping the last would still see the old value
-        if (p)
+        else if (p)
         {
             vues.add(c[0]);
             // Only the 5 measures change. The cells after them stay as written, a column added by
@@ -351,7 +377,9 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
                          return sorties.has(x.date) ? { ...x, horsCsv: true } : x;
                      }) };
             resume = `Journal Snotra : ${c.ajoutees.length} ajoutée(s), ${c.corrigees.length} corrigée(s), `
-                   + `${c.retirees.length} retirée(s). `;
+                   + `${c.retirees.length} retirée(s). `
+                   + (c.douteuses.length ? `Guillemet orphelin, ligne(s) laissée(s) telle(s) quelle(s) à corriger `
+                                           + `à la main : ${c.douteuses.join(", ")}. ` : "");
         }
     }
     // The token nver leaves the device. Pushed and kept as any device reads it back : a record
@@ -377,14 +405,21 @@ export function destination(s: SyncGithub): string
 
 // New sync settings. The weigh-ins stay as they are : each one names the journal it went to
 // a new destination receives the whole history without any of them looking edited
-// hote : the host serving the app. Every page of a github.io account shares one storage, any
-// other project published there would read the token
+// hote serves the app : github.io pages share one storage, the token stays off them
 export function nouvelleDestination(etat: Etat, s: SyncGithub, hote?: string): Etat
 {
     if (s.jeton && hote && (hote === "github.io" || hote.endsWith(".github.io")))
     {
         throw new Error(`Jeton refusé sur ${hote} : les autres pages de ce domaine pourraient le lire. `
                       + "Ouvre Saga depuis son propre domaine, puis règle la synchro.");
+    }
+    // Empty, a branch makes reads land on the default one and writes send branch ""
+    for (const [champ, nom] of [[s.depot, "Dépôt"], [s.branche, "Branche"], [s.cheminEtat, "Fichier d'état"]])
+    {
+        if (!champ.trim())
+        {
+            throw new Error(`${nom} requis : remplis ce champ, puis enregistre.`);
+        }
     }
     if (s.profil !== undefined && !profilValide(s.profil))
     {

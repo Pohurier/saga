@@ -1,6 +1,6 @@
 // More : disruption modes, sync and backups, settings, eye-care sheet
-import { useState } from "preact/hooks";
-import type { Etat, Mode, PeriodeMode, Pesee, Reglages } from "../core/types";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { Etat, Mode, PeriodeMode, Pesee, Reglages, SyncGithub } from "../core/types";
 import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
 import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
 import { fusionner } from "../core/fusion";
@@ -141,6 +141,13 @@ function importerPesees(pesees: Pesee[])
 }
 
 
+// Compare only editable sync fields because a background sync timestamp must not wipe user typing
+function champs(x: SyncGithub): string
+{
+    return JSON.stringify([x.profil ?? "", x.depot, x.branche, x.cheminEtat, x.cheminCsv, x.jeton, x.auto !== false]);
+}
+
+
 // The token sits in localStorage, readable by every page of the same origin : the app is served
 // from its own origin (saga.pohu.dev, README) so no other project shares it
 function Synchro()
@@ -150,6 +157,16 @@ function Synchro()
                             ...cheminsDuProfil(etat.profil ?? "profil") };
     const [v, setV] = useState(s);
     const [occupe, setOccupe] = useState(false);
+    // Settings saved from another tab reach an untouched form, a form being typed in keeps its text
+    const enregistre = champs(s);
+    const precedent = useRef(enregistre);
+    useEffect(() =>
+    {
+        const avant = precedent.current;
+        precedent.current = enregistre;
+        setV((x) => { return champs(x) === avant ? s : x; });
+    }, [enregistre]);
+    const modifie = champs(v) !== enregistre;
     // A pasted path or token often holds a stray space
     const poser = (cle: "depot" | "branche" | "cheminEtat" | "cheminCsv" | "jeton") =>
     {
@@ -234,10 +251,12 @@ function Synchro()
             </label>
             <div class="grille-choix">
                 <button type="button" class="secondaire" onClick={enregistrer}>Enregistrer</button>
-                <button type="button" class="principal" disabled={occupe || !etat.sync?.jeton} onClick={lancer}>
+                <button type="button" class="principal" disabled={occupe || modifie || !etat.sync?.jeton}
+                        onClick={lancer}>
                     {occupe ? "..." : "Synchroniser maintenant"}
                 </button>
             </div>
+            {modifie && etat.sync?.jeton && <p class="aide">Réglages modifiés : enregistre-les avant de synchroniser.</p>}
             {etat.sync?.jeton && etat.sync.cheminCsv && (
                 <button type="button" class="lien" onClick={async () =>
                 {
