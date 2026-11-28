@@ -6,14 +6,23 @@ export interface Minuteur { phase: "travail" | "pause"; debut: number; duree: nu
 const CLE_MINUTEUR = "saga-minuteur";
 
 
+// The last timer written, the truth while storage refuses to keep it (full quota)
+let enMemoire: Minuteur | null = null;
+let stockageRefuse = false;
+
 export function lireMinuteur(): Minuteur | null
 {
-    try { return JSON.parse(localStorage.getItem(CLE_MINUTEUR) ?? "null"); } catch { return null; }
+    if (stockageRefuse)
+    {
+        return enMemoire;
+    }
+    try { return JSON.parse(localStorage.getItem(CLE_MINUTEUR) ?? "null"); } catch { return enMemoire; }
 }
 
 
 export function ecrireMinuteur(m: Minuteur | null)
 {
+    enMemoire = m;
     try
     {
         if (m)
@@ -24,8 +33,13 @@ export function ecrireMinuteur(m: Minuteur | null)
         {
             localStorage.removeItem(CLE_MINUTEUR);
         }
+        stockageRefuse = false;
     }
-    catch { /* the timer then lives in memory only */ }
+    catch
+    {
+        // The timer lives in memory until storage accepts a write again
+        stockageRefuse = true;
+    }
 }
 
 // WARN : the end of a session is only seen while the page is open, a phone asleep in a

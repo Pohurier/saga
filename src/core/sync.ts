@@ -192,14 +192,16 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
     {
         const c = l.split(",");
         const p = parDate.get(c[0]);
-        if (p && !vues.has(c[0]))
+        // Rewrite every line of a corrected day, not just the 1st one, because a reader
+        // keeping the last would still see the old value
+        if (p)
         {
             vues.add(c[0]);
             // A handwritten line stays handwritten once corrected, never removable afterwards
             const neuve = ligneCsv(p, c[6] ?? "", c[7] ?? "", (c[8] ?? "").trim() || "appli");
             const corrigee = mesures(neuve) !== mesures(l);
             gardees.push(corrigee ? neuve : l);
-            if (corrigee)
+            if (corrigee && !r.corrigees.includes(p.date))
             {
                 r.corrigees.push(p.date);
             }

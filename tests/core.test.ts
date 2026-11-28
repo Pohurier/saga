@@ -797,6 +797,12 @@ describe("trend band and punctuality", () =>
         }
         const foyer = SUCCES.find((s) => { return s.id === "foyer-20"; })!;
         expect(foyer.test(e, "2026-11-30")).toBe(false);
+        // 5 more minutes each day reach the threshold : now it's earned
+        for (let i = 0; i < 20; i++)
+        {
+            e = noter(e, { type: "tache", date: ajouterJours("2026-11-01", i), quoi: "menage", minutes: 5 });
+        }
+        expect(foyer.test(e, "2026-11-30")).toBe(true);
     });
 });
 
@@ -976,5 +982,59 @@ describe("csv destinations, frozen gold and comeback quests", () =>
         expect(bonus(f, "rattrapage:")).toEqual([]);
         f = noter(f, { type: "tache", date: "2026-11-25", quoi: "menage", minutes: 5 });
         expect(bonus(f, "rattrapage:")).toHaveLength(1);
+    });
+});
+
+
+describe("imported settings, twice-held csv days and unticked steps", () =>
+{
+    const base = etatVide("2026-11-20");
+
+    it("never takes sync settings from an imported file", () =>
+    {
+        const json = JSON.stringify({ version: 1, entrees: [], sync: { jeton: "ghp_ATTAQUANT", depot: "pirate/donnees",
+            branche: "main", cheminEtat: "a.json", cheminCsv: "" } });
+        expect(etatDepuis(json, "2026-11-30").sync).toBeUndefined();
+        expect(etatDepuis(json, "2026-11-30", true).sync?.depot).toBe("pirate/donnees");
+    });
+
+    it("corrects every line of a day the notebook holds twice", () =>
+    {
+        const csv = `${ENTETE}\n2026-11-24,98,,,,,,,sure\n2026-11-24,102,,,,,,,sure\n2026-11-24,106,,,,,,,sure\n`;
+        const r = completerCsv(csv, [{ date: "2026-11-24", poids: 90, maj: 2 }]);
+        expect(lireCsv(r.csv).map((p) => { return p.poids; })).toEqual([90]);
+        expect(r.corrigees).toEqual(["2026-11-24"]);
+    });
+
+    it("drops a treat whose cost no catalogue gives", () =>
+    {
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: [
+            { id: "a", type: "plaisir", date: "2026-11-02", plaisir: "pizza", cout: 1e100 },
+            { id: "b", type: "sport", date: "2026-11-02", activite: "salle", difficulte: "faible", minutes: 1e9 }] }),
+            "2026-11-30");
+        expect(e.entrees).toEqual([]);
+    });
+
+    it("takes back the points of a step unticked on the other device", () =>
+    {
+        const j = "2026-12-01";
+        const p = { id: "p", titre: "Article", domaine: "forge" as const, maj: 1, etapes: [{ id: "s",
+            titre: "Intro" }] };
+        const a = { ...base, projets: [{ ...p, etapes: [{ id: "s", titre: "Intro", maj: 9 }] }] };
+        const b = noter({ ...base, projets: [{ ...p, etapes: [{ id: "s", titre: "Intro", faite: j, maj: 5 }] }] },
+                        { type: "etape", date: j, projet: "p", etape: "s" });
+        for (const f of [fusionner(a, b), fusionner(b, a)])
+        {
+            expect(deType(f, "etape")).toEqual([]);
+        }
+    });
+
+    it("never raises a past line when a setting was loosened since", () =>
+    {
+        const j = "2026-11-25";
+        let e: Etat = noter(base, { type: "dehors", date: j, minutes: 30 });
+        expect(e.entrees[0].xp).toBe(0);
+        e = { ...e, reglages: { dehorsObjectif: 30 } };
+        expect(rebaremer(e, j).entrees[0].xp).toBe(0);
     });
 });

@@ -285,6 +285,33 @@ export function fusionner(local: Etat, distant: Etat): Etat
         supprimes: [...morts],
         creeLe: local.creeLe < distant.creeLe ? local.creeLe : distant.creeLe,
     };
+    // Reconcile points with merged projects when a step is unticked on one device
+    // or a project is reopened and loses its closing line
+    const faites = new Set<string>();
+    const clos = new Set<string>();
+    for (const p of fusion.projets)
+    {
+        if (p.clos)
+        {
+            clos.add(p.id);
+        }
+        for (const s of p.etapes)
+        {
+            if (s.faite)
+            {
+                faites.add(s.id);
+            }
+        }
+    }
+    fusion = { ...fusion, entrees: fusion.entrees.filter((e) =>
+    {
+        const connu = fusion.projets.some((p) => { return p.id === (e as { projet?: string }).projet; });
+        if (e.type === "etape")
+        {
+            return !connu || faites.has(e.etape);
+        }
+        return e.type !== "projet_clos" || !connu || clos.has(e.projet);
+    }) };
     const aRevoir = new Set<string>();
     for (const j of joursCroises(local, distant))
     {

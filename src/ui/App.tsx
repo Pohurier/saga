@@ -27,7 +27,12 @@ export function App()
 {
     const etat = useEtat();
     const toasts = useToasts();
-    const [onglet, setOnglet] = useState<Onglet>(() => { return (location.hash.slice(1) as Onglet) || "jour"; });
+    // An unknown fragment (#habitudes) opens the day, not an empty screen
+    const [onglet, setOnglet] = useState<Onglet>(() =>
+    {
+        const h = location.hash.slice(1);
+        return ONGLETS.some((o) => { return o.id === h; }) ? h as Onglet : "jour";
+    });
 
 
     // Settle bonuses at opening and when the app comes back to the foreground

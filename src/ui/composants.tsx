@@ -99,11 +99,14 @@ export function Barre({ valeur, max, ton = "or" }: { valeur: number; max: number
     return <div class="barre"><div class={`barre-remplie ${ton}`} style={{ width: `${p}%` }} /></div>;
 }
 
+// Cap rendered dots at PASTILLES_MAX to avoid huge allocations on corrupt counts
+const PASTILLES_MAX = 30;
+
 export function Pastilles({ n, total, label }: { n: number; total: number; label: string })
 {
     return (
         <div class="pastilles" aria-label={`${label} : ${n} sur ${total}`}>
-            {Array.from({ length: Math.max(total, n) }, (_, i) => 
+            {Array.from({ length: Math.min(PASTILLES_MAX, Math.max(total, n, 0)) }, (_, i) =>
             {
                 // Past the target a dot still fills, in the bonus colour
                 return <span class={i < n ? (i < total ? "pleine" : "pleine bonus") : "vide"} />;
@@ -124,8 +127,13 @@ export const MOTIF_NOMBRE = "[0-9]+([.,][0-9]+)?";
 
 export function nombre(v: string): number | undefined
 {
-    const x = parseFloat(v.replace(",", "."));
-    return Number.isFinite(x) ? x : undefined;
+    // Validate the full string before Number() because parseFloat silently truncates "2,5,0"
+    const t = v.trim();
+    if (!/^-?\d+(?:[.,]\d+)?$/.test(t))
+    {
+        return undefined;
+    }
+    return Number(t.replace(",", "."));
 }
 
 export function fr1(x: number): string
