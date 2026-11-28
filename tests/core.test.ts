@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat, Pesee } from "../src/core/types";
-import { etatDepuis, etatVide, fusionner, modeDu } from "../src/core/etat";
-import { enregistrer, type Brouillon } from "../src/core/regles";
-import { budget, ecrans, niveau, series, aNePasRater, sagaDu } from "../src/core/bilan";
+import { etatDepuis, etatVide, modeDu, reglageValide } from "../src/core/etat";
+import { fusionner } from "../src/core/fusion";
+import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
+import { budget, ecrans, niveau, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
-import { completerCsv, lireCsv, urlApi } from "../src/core/sync";
+import { completerCsv, lireCsv, synchroniser, urlApi } from "../src/core/sync";
 import { ajouterJours, lundi } from "../src/core/dates";
+import { SUCCES } from "../src/core/succes";
 
 
 // A draw above 1/12 never triggers a surprise
@@ -247,12 +249,44 @@ describe("streaks", () =>
         expect(s.total).toBe(2);
     });
 
-    it("lists the habits missed yesterday", () =>
+    it("lists a habit kept last week, missed yesterday and not yet done today", () =>
     {
-        let e = etatVide("2026-11-20");
+        let e = etatVide("2026-11-10");
+        e = noter(e, { type: "pesee", date: "2026-11-20" });
+        e = noter(e, { type: "tache", date: "2026-11-21", quoi: "menage", minutes: 15 });
+        // Yesterday 24th : nothing. Today 25th : the weigh-in only
         e = noter(e, { type: "pesee", date: "2026-11-25" });
-        expect(aNePasRater(e, "2026-11-25")).not.toContain("Pesée");
-        expect(aNePasRater(e, "2026-11-25")).not.toContain("Ménage");
+        const rater = aNePasRater(e, "2026-11-25");
+        expect(rater).toContain("Ménage");
+        expect(rater).not.toContain("Pesée");
+        // Administratif was never practised, a habit not started isn't a lapse
+        expect(rater).not.toContain("Administratif");
+    });
+
+    it("validates a task day only from its 10 minute threshold", () =>
+    {
+        let e = etatVide("2026-11-23");
+        for (let i = 0; i < 4; i++)
+        {
+            e = noter(e, { type: "tache", date: ajouterJours("2026-11-23", i), quoi: "menage", minutes: 5 });
+        }
+        const cible = { id: "menage", jours: 4 };
+        expect(semaineCible(e, "2026-11-23", cible, "2026-12-01")).toMatchObject({ faits: 0, etat: "manquee" });
+        for (let i = 0; i < 4; i++)
+        {
+            e = noter(e, { type: "tache", date: ajouterJours("2026-11-23", i), quoi: "menage", minutes: 5 });
+        }
+        expect(semaineCible(e, "2026-11-23", cible, "2026-12-01")).toMatchObject({ faits: 4, etat: "reussie" });
+    });
+
+    it("never fills a target with gestures made during a disruption", () =>
+    {
+        let e = etatVide("2026-11-23");
+        e = { ...e, modes: [{ id: "v", mode: "voyage", debut: "2026-11-25", fin: "2026-11-29", planifie: false }] };
+        e = noter(e, { type: "pesee", date: "2026-11-26" });
+        e = noter(e, { type: "pesee", date: "2026-11-27" });
+        const s = semaineCible(e, "2026-11-23", { id: "pesee", jours: 5 }, "2026-12-01");
+        expect(s).toMatchObject({ attendus: 2, faits: 0, etat: "manquee" });
     });
 });
 
@@ -316,8 +350,8 @@ describe("levels", () =>
     });
 });
 
-// TODO : nothing drives synchroniser() end to end with a stubbed fetch, only its pieces
-// (csv, byte order mark, token host) are covered, the round trip itself isn't
+// XXX : the offline worker and the forms are checked in a real browser, outside this suite
+// They'd belong here once a DOM runner is wanted as a dependency
 describe("sync", () =>
 {
     it("appends weigh-ins to the Snotra journal in order and reads it back", () =>
@@ -417,7 +451,7 @@ describe("reading a state back", () =>
     it("refuses what is not a Saga state and fills what an older version did not write", () =>
     {
         const refus = /pas une sauvegarde Saga/;
-        expect(() => { return etatDepuis('{"version": 2, "entrees": []}', "2026-11-30"); }).toThrow(refus);
+        expect(() => { return etatDepuis('{"version": 0, "entrees": []}', "2026-11-30"); }).toThrow(refus);
         expect(() => { return etatDepuis("[1, 2]", "2026-11-30"); }).toThrow(refus);
         const ancien = { version: 1, creeLe: "2026-10-01", entrees: [{ id: "a", type: "yeux", date: "2026-10-02" }] };
         const e = etatDepuis(JSON.stringify(ancien), "2026-11-30");   
@@ -438,7 +472,9 @@ describe("merge of edited records", () =>
             faite: "2026-12-01" }], maj: 1 };
         const decoche = { ...coche, titre: "Article corrigé", etapes: [{ id: "s", titre: "Intro" }], maj: 2 };
         const m = fusionner({ ...a, projets: [coche] }, { ...a, projets: [decoche] });
-        expect(m.projets[0]).toMatchObject({ titre: "Article corrigé", etapes: [{ id: "s", titre: "Intro" }] });
+        expect(m.projets[0].titre).toBe("Article corrigé");
+        // Exact equality : a step still carrying faite would fails here
+        expect(m.projets[0].etapes).toEqual([{ id: "s", titre: "Intro" }]);
     });
 
     it("merges custom treats and their deletions", () =>
@@ -447,5 +483,292 @@ describe("merge of edited records", () =>
         const m = fusionner({ ...a, plaisirs: [{ id: "x", libelle: "Burger", cout: 2 }] },
                             { ...a, plaisirs: [{ id: "y", libelle: "Crêpe", cout: 1 }], supprimes: ["x"] });
         expect(champ(m.plaisirs, "libelle")).toEqual(["Crêpe"]);
+    });
+});
+
+
+// A fake GitHub answering the contents API like the real one
+interface FauxFichier { texte: string; sha: string }
+
+function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
+{
+    const ecritures: { chemin: string; texte: string }[] = [];
+    const appel = vi.fn(async (adresse: string, init?: RequestInit) =>
+    {
+        const url = new URL(adresse);
+        const json = (corps: unknown, statut = 200) => { return new Response(JSON.stringify(corps),
+            { status: statut }); };
+        if (url.pathname === "/repos/compte/donnees")
+        {
+            return json({ private: prive });
+        }
+        const chemin = decodeURIComponent(url.pathname.replace("/repos/compte/donnees/contents/", ""));
+        if (init?.method === "PUT")
+        {
+            const corps = JSON.parse(String(init.body));
+            const octets = Uint8Array.from(atob(corps.content), (c) => { return c.charCodeAt(0); });
+            const texte = new TextDecoder().decode(octets);
+            ecritures.push({ chemin, texte });
+            fichiers[chemin] = { texte, sha: "neuf" };
+            return json({});
+        }
+        const f = fichiers[chemin];
+        if (!f)
+        {
+            return json({ message: "Not Found" }, 404);
+        }
+        const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(f.texte)));
+        return json({ type: "file", sha: f.sha, encoding: "base64", content: b64 });
+    });
+    vi.stubGlobal("fetch", appel);
+    return { ecritures, appel };
+}
+
+const ENTETE = "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
+
+function etatSynchro(): Etat
+{
+    return { ...etatVide("2026-11-20"), sync: { jeton: "j", depot: "compte/donnees", branche: "main",
+        cheminEtat: "data/saga_etat.json", cheminCsv: "data/journal_quotidien.csv" } };
+}
+
+describe("sync round trip", () =>
+{
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("refuses to send anything to a public repository", async () =>
+    {
+        const g = fauxGithub(false, {});
+        const e = { ...etatSynchro(), pesees: [{ date: "2026-11-25", poids: 98, maj: 1 }] };
+        await expect(synchroniser(e)).rejects.toThrow(/est public/);
+        expect(g.ecritures).toHaveLength(0);
+    });
+
+    it("rewrites the csv line of a weigh-in corrected after its export", async () =>
+    {
+        const csv0 = `${ENTETE}\n2026-11-25,99.0,,,,,98.5,98.0,appli\n`;
+        const g = fauxGithub(true, { "data/journal_quotidien.csv": { texte: csv0, sha: "c1" } });
+        const e = { ...etatSynchro(), pesees: [{ date: "2026-11-25", poids: 98, maj: 2 }] };
+        await synchroniser(e);
+        const csv = g.ecritures.find((x) => { return x.chemin === "data/journal_quotidien.csv"; })!.texte;
+        // The objective columns of the line survive the correction
+        expect(csv.split("\n")[1]).toBe("2026-11-25,98.0,,,,,98.5,98.0,appli");
+    });
+
+    it("takes a deleted weigh-in out of the csv, never a handwritten line", async () =>
+    {
+        const csv0 = `${ENTETE}\n2026-11-24,70.7,,,,,,,sure\n2026-11-25,70.4,,,,,,,appli\n`;
+        const g = fauxGithub(true, { "data/journal_quotidien.csv": { texte: csv0, sha: "c1" } });
+        const e = { ...etatSynchro(), peseesRetirees: [{ date: "2026-11-24", maj: 5 }, { date: "2026-11-25", maj: 5 }] };
+        const r = await synchroniser(e);
+        const csv = g.ecritures.find((x) => { return x.chemin === "data/journal_quotidien.csv"; })!.texte;
+        expect(csv).toContain("2026-11-24,70.7");
+        expect(csv).not.toContain("2026-11-25");
+        expect(r.etat.peseesRetirees!.every((x) => { return x.horsCsv; })).toBe(true);
+    });
+
+    it("never pushes the token", async () =>
+    {
+        const g = fauxGithub(true, {});
+        await synchroniser(etatSynchro());
+        const pousse = g.ecritures.find((x) => { return x.chemin === "data/saga_etat.json"; })!.texte;
+        expect(pousse).not.toContain("jeton");
+    });
+});
+
+
+describe("csv completion", () =>
+{
+    it("leaves a line alone when only its writing differs", () =>
+    {
+        const csv = `${ENTETE}\n2026-11-25,70.70,24,,,,,,sure\n`;
+        const r = completerCsv(csv, [{ date: "2026-11-25", poids: 70.7, fat: 24, maj: 1 }]);
+        expect(r.corrigees).toEqual([]);
+        expect(r.csv).toContain("2026-11-25,70.70,24,,,,,,sure");
+    });
+});
+
+
+describe("reading a damaged state", () =>
+{
+    it("turns non finite numbers into zero and drops lines without a day", () =>
+    {
+        const json = '{"version": 1, "creeLe": "2026-11-01", "entrees": ['
+                   + '{"id": "a", "type": "yeux", "date": "2026-11-02", "xp": 1e400, "or": -3},'
+                   + '{"id": "b", "type": "yeux"}], "reglages": {"xpParCentime": 0, "ecranBase": 30}}';
+        const e = etatDepuis(json, "2026-11-30");
+        expect(e.entrees).toHaveLength(1);
+        expect(e.entrees[0]).toMatchObject({ xp: 0, or: 0, heure: "00:00" });
+        expect(e.reglages).toEqual({ ecranBase: 30 });
+    });
+
+    it("says when a backup comes from a newer version", () =>
+    {
+        expect(() => { return etatDepuis('{"version": 2, "entrees": []}', "2026-11-30"); }).toThrow(/plus récente/);
+    });
+
+    it("computes a level without looping on a huge total", () =>
+    {
+        expect(niveau(1e300).niveau).toBeGreaterThan(1e140);
+        expect(niveau(Number.POSITIVE_INFINITY).niveau).toBe(1);
+        for (let xp = 0; xp < 3000; xp += 7)
+        {
+            const n = niveau(xp).niveau;
+            expect(50 * n * (n - 1) <= xp && xp < 50 * (n + 1) * n).toBe(true);
+        }
+    });
+});
+
+
+describe("settings bounds", () =>
+{
+    it("refuses the values that break a computation", () =>
+    {
+        expect(reglageValide("xpParCentime", 0)).toBe(false);
+        expect(reglageValide("xpParPlaisir", -5)).toBe(false);
+        expect(reglageValide("ecranBase", 0)).toBe(true);
+        expect(reglageValide("dateCible", "demain")).toBe(false);
+        expect(reglageValide("dateCible", "2030-05-01")).toBe(true);
+    });
+});
+
+
+describe("merge between devices", () =>
+{
+    const base = etatVide("2026-11-20");
+
+    it("keeps the newest copy of a disruption, so a closed trip stays closed", () =>
+    {
+        const ouvert = { id: "v", mode: "voyage" as const, debut: "2026-11-20", fin: "2026-12-10", planifie: false,
+                        maj: 1 };
+        const clos = { ...ouvert, fin: "2026-11-24", maj: 2 };
+        expect(fusionner({ ...base, modes: [ouvert] }, { ...base, modes: [clos] }).modes[0].fin).toBe("2026-11-24");
+    });
+
+    it("joins the challenges both devices picked and honours a removal", () =>
+    {
+        const a = { ...base, sagas: [{ numero: 1, defis: [{ id: "x", titre: "A" }, { id: "y", titre: "B" }] }] };
+        const b = { ...base, sagas: [{ numero: 1, defis: [{ id: "x", titre: "A" }, { id: "z", titre: "C" }] }],
+                    supprimes: ["y"] };
+        expect(champ(fusionner(a, b).sagas[0].defis, "id")).toEqual(["x", "z"]);
+    });
+
+    it("keeps one bonus per key whichever device granted it", () =>
+    {
+        const ligne = (id: string): Entree =>
+        {
+            return { id, type: "bonus", cle: "prepa:m", raison: "r", date: "2026-11-22", heure: "08:00", xp: 15, or: 7,
+                     gainEcran: 0, domaine: "esprit" };
+        };
+        const f = fusionner({ ...base, entrees: [ligne("b2")] }, { ...base, entrees: [ligne("a1")] });
+        expect(champ(f.entrees, "id")).toEqual(["a1"]);
+        expect(champ(fusionner({ ...base, entrees: [ligne("a1")] }, { ...base, entrees: [ligne("b2")] }).entrees,
+                     "id")).toEqual(["a1"]);
+    });
+
+    it("holds the daily sport cap over sessions recorded on two devices", () =>
+    {
+        const j = "2026-11-25";
+        const a = noter(base, { type: "sport", date: j, activite: "salle", minutes: 80, difficulte: "intense",
+                               heure: "08:00" });
+        const b = noter(base, { type: "sport", date: j, activite: "natation", minutes: 80, difficulte: "intense",
+                                heure: "18:00" });
+        const f = fusionner(a, b);
+        let xp = 0;
+        for (const e of f.entrees)
+        {
+            xp += e.xp;
+        }
+        expect(xp).toBe(120);
+        expect(champ(f.entrees, "xp")).toEqual([120, 0]);
+    });
+
+    it("keeps a manual budget change instead of rolling back to the last review", () =>
+    {
+        const e = { ...base, budget: { plancher: 5, plafond: 8, maj: 9,
+            revisions: [{ date: "2026-11-21", plancher: 3, plafond: 6, raison: "r" }] } };
+        expect(fusionner(e, e).budget).toMatchObject({ plancher: 5, plafond: 8 });
+        const vieux = { ...e, budget: { ...e.budget, plancher: 3, plafond: 6, maj: 1 } };
+        expect(fusionner(vieux, e).budget).toMatchObject({ plancher: 5, plafond: 8 });
+    });
+
+    it("keeps the newest settings", () =>
+    {
+        const a = { ...base, reglages: { ecranBase: 10 }, reglagesMaj: 1 };
+        const b = { ...base, reglages: { ecranBase: 30 }, reglagesMaj: 2 };
+        expect(fusionner(a, b).reglages).toEqual({ ecranBase: 30 });
+    });
+
+    it("lets a deleted weigh-in stay deleted, and a newer one come back", () =>
+    {
+        const p = { date: "2026-11-25", poids: 98, maj: 1 };
+        const a = { ...base, pesees: [p] };
+        const b = { ...base, peseesRetirees: [{ date: "2026-11-25", maj: 2 }] };
+        expect(fusionner(a, b).pesees).toEqual([]);
+        expect(fusionner({ ...base, pesees: [{ ...p, maj: 3 }] }, b).pesees).toHaveLength(1);
+    });
+});
+
+
+describe("scoring again after a deletion", () =>
+{
+    it("keeps the chore cap when part of a cumul is deleted", () =>
+    {
+        const j = "2026-11-25";
+        let e = etatVide(j);
+        e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 10, heure: "08:00" });
+        e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 20, heure: "09:00" });
+        const premiere = e.entrees[0].id;
+        e = rebaremer({ ...e, entrees: e.entrees.filter((x) => { return x.id !== premiere; }) }, j);
+        e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 10, heure: "10:00" });
+        let xp = 0;
+        for (const x of e.entrees)
+        {
+            xp += x.xp;
+        }
+        expect(xp).toBe(25);
+    });
+
+    it("returns the same state when no point moves", () =>
+    {
+        const e = noter(etatVide("2026-11-25"), { type: "yeux", date: "2026-11-25" });
+        expect(rebaremer(e, "2026-11-25")).toBe(e);
+    });
+});
+
+
+describe("trend band and punctuality", () =>
+{
+    it("gives no band bonus above 1 kg a week", () =>
+    {
+        expect(zone(-1.1)).toBe("vive");
+        expect(zone(-1)).toBe("bande");
+        let e = etatVide("2026-11-02");
+        e = { ...e, pesees: pesees("2026-10-20", 30, 100, -1.1 / 7) };
+        expect(bonus(regler(e, "2026-11-20").etat, "tendance:")).toEqual([]);
+    });
+
+    it("counts the 4 days out of 5 on working days only", () =>
+    {
+        let e = etatVide("2026-11-23");
+        for (const d of ["2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"])
+        {
+            e = noter(e, { type: "ponctuel", date: d });
+        }
+        expect(bonus(regler(e, "2026-12-01").etat, "ponctuel:")).toEqual([]);
+        e = noter(e, { type: "ponctuel", date: "2026-11-24" });
+        e = noter(e, { type: "ponctuel", date: "2026-11-25" });
+        expect(bonus(regler(e, "2026-12-01").etat, "ponctuel:")).toEqual(["ponctuel:2026-11-23"]);
+    });
+
+    it("needs the threshold for the 20 days of chores", () =>
+    {
+        let e = etatVide("2026-11-01");
+        for (let i = 0; i < 20; i++)
+        {
+            e = noter(e, { type: "tache", date: ajouterJours("2026-11-01", i), quoi: "menage", minutes: 5 });
+        }
+        const foyer = SUCCES.find((s) => { return s.id === "foyer-20"; })!;
+        expect(foyer.test(e, "2026-11-30")).toBe(false);
     });
 });

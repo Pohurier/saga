@@ -1,6 +1,6 @@
-// State lifecycle : creation, settings, modes of a day, merge of 2 copies
-import type { Etat, Jour, Mode, PeriodeMode, Projet, Reglages, Revision, Saga } from "./types";
-import { BUDGET_DEFAUT, RECOMPENSES_DEFAUT, REGLAGES_DEFAUT } from "../config";
+// State lifecycle : creation, reading a backup back, settings, modes of a day
+import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, Reglages } from "./types";
+import { BORNES_REGLAGES, BUDGET_DEFAUT, MODES, RECOMPENSES_DEFAUT, REGLAGES_DEFAUT } from "../config";
 
 export function etatVide(creeLe: Jour): Etat
 {
@@ -23,18 +23,215 @@ export function etatVide(creeLe: Jour): Etat
     };
 }
 
+type Brut = Record<string, unknown>;
 
-// A JSON document read back as a state. What isn't a Saga state is refused, a field
-// an older version didn't write yet takes its default
-export function etatDepuis(json: string, aujour: Jour): Etat
+
+function objet(x: unknown): x is Brut
 {
-    const brut: unknown = JSON.parse(json);
-    const lu = (typeof brut === "object" && brut !== null ? brut : {}) as Partial<Etat>;
-    if (lu.version !== 1 || !Array.isArray(lu.entrees))
+    return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+export function estJour(x: unknown): x is Jour
+{
+    return typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+}
+
+function fini(x: unknown, defaut = 0): number
+{
+    return typeof x === "number" && Number.isFinite(x) ? x : defaut;
+}
+
+function optionnel(x: unknown): number | undefined
+{
+    return typeof x === "number" && Number.isFinite(x) ? x : undefined;
+}
+
+
+function texte(x: unknown): x is string
+{
+    return typeof x === "string";
+}
+
+
+// Each record of a list read through its own check, the unreadable ones dropped
+function tableau<T>(x: unknown, lire: (y: Brut) => T | null): T[]
+{
+    const r: T[] = [];
+    for (const y of Array.isArray(x) ? x : [])
     {
-        throw new Error("ce n'est pas une sauvegarde Saga (version ou journal absent)");
+        const v = objet(y) ? lire(y) : null;
+        if (v !== null)
+        {
+            r.push(v);
+        }
     }
-    return { ...etatVide(lu.creeLe ?? aujour), ...lu } as Etat;
+    return r;
+}
+
+const DOMAINES = new Set(["corps", "foyer", "esprit", "forge"]);
+
+
+// A journal line need an id, a type and a day. Its points, gold and minutes become finite
+// numbers : an xp of 1e400 reads as Infinity and would poison every total
+function entreeLue(x: Brut): Entree | null
+{
+    if (!texte(x.id) || !texte(x.type) || !estJour(x.date) || (x.type === "bonus" && !texte(x.cle)))
+    {
+        return null;
+    }
+    const e: Brut = { ...x, xp: fini(x.xp), or: Math.max(0, fini(x.or)), gainEcran: fini(x.gainEcran),
+                      heure: texte(x.heure) ? x.heure : "00:00",
+                      domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine };
+    for (const k of ["minutes", "cout"])
+    {
+        if (k in x)
+        {
+            e[k] = Math.max(0, fini(x[k]));
+        }
+    }
+    return e as unknown as Entree;
+}
+
+
+export function reglageValide<K extends keyof Reglages>(k: K, v: unknown): v is Reglages[K]
+{
+    const b = BORNES_REGLAGES[k];
+    if (b === undefined)
+    {
+        return false;
+    }
+    if (b === "date")
+    {
+        return estJour(v);
+    }
+    return typeof v === "number" && Number.isFinite(v) && v >= b[0] && v <= b[1];
+}
+
+
+function reglagesLus(x: unknown): Partial<Reglages>
+{
+    const r: Partial<Reglages> = {};
+    if (objet(x))
+    {
+        for (const k of Object.keys(BORNES_REGLAGES) as (keyof Reglages)[])
+        {
+            if (reglageValide(k, x[k]))
+            {
+                (r as Brut)[k] = x[k];
+            }
+        }
+    }
+    return r;
+}
+
+
+// FIXME : a record dropped here is never counted back to the user, a damaged backup
+// loses lines without a word. Say how many, once a real case shows up
+
+// A JSON document read back as a state. What isn't a Saga state is refused, every record
+// is checked, and a field an older version didn't write yet takes its default
+export function etatDepuis(json: string, aujour: Jour): Etat  
+{
+    const lu: unknown = JSON.parse(json);
+    if (!objet(lu) || lu.version !== 1 || !Array.isArray(lu.entrees))
+    {
+        const v = objet(lu) && typeof lu.version === "number" && lu.version > 1;
+        throw new Error(v ? "sauvegarde d'une version plus récente de Saga, mets l'appli à jour"
+                          : "ce n'est pas une sauvegarde Saga (version ou journal absent)");
+    }
+    const vide = etatVide(estJour(lu.creeLe) ? lu.creeLe : aujour);
+    const budgetLu = objet(lu.budget) ? lu.budget : {};
+    const plancher = fini(budgetLu.plancher, BUDGET_DEFAUT.plancher);
+    const relu: Etat = {
+        ...vide,
+        entrees: tableau(lu.entrees, entreeLue),
+        pesees: tableau(lu.pesees, (p) =>
+        {
+            const poids = fini(p.poids);
+            return estJour(p.date) && poids > 0 ? { ...p, date: p.date, poids, fat: optionnel(p.fat),
+                eau: optionnel(p.eau), muscles: optionnel(p.muscles), os: optionnel(p.os), maj: fini(p.maj),
+                exportee: p.exportee === true } : null;
+        }),
+        peseesRetirees: tableau(lu.peseesRetirees, (r) =>
+        {
+            return estJour(r.date) ? { date: r.date, maj: fini(r.maj), horsCsv: r.horsCsv === true } : null;
+        }),
+        mensurations: tableau(lu.mensurations, (m) =>
+        {
+            return estJour(m.date) ? { date: m.date, taille: optionnel(m.taille), hanches: optionnel(m.hanches),
+                cuisse: optionnel(m.cuisse), bras: optionnel(m.bras), poitrine: optionnel(m.poitrine),
+                maj: fini(m.maj) } : null;
+        }),
+        modes: tableau(lu.modes, (m) =>
+        {
+            const ok = texte(m.id) && estJour(m.debut) && estJour(m.fin) && texte(m.mode) && m.mode in MODES;
+            return ok ? { ...m, planifie: m.planifie === true } as unknown as PeriodeMode : null;
+        }),
+        projets: tableau(lu.projets, (p) =>
+        {
+            const etapes = tableau(p.etapes, (s) =>
+            {
+                return texte(s.id) && texte(s.titre) ? { id: s.id, titre: s.titre,
+                    ...(estJour(s.faite) ? { faite: s.faite } : {}) } : null;
+            });
+            return texte(p.id) && texte(p.titre) ? { id: p.id, titre: p.titre,
+                domaine: p.domaine === "esprit" ? "esprit" as const : "forge" as const, etapes,
+                ...(estJour(p.clos) ? { clos: p.clos } : {}), maj: optionnel(p.maj) } : null;
+        }),
+        recompenses: Array.isArray(lu.recompenses) ? tableau(lu.recompenses, (r) =>
+        {
+            return texte(r.id) && texte(r.titre) ? { id: r.id, titre: r.titre, prix: Math.max(0, fini(r.prix)),
+                monetaire: r.monetaire === true } : null;
+        }) : vide.recompenses,
+        achats: tableau(lu.achats, (a) =>
+        {
+            return texte(a.id) && estJour(a.date) && texte(a.titre) ? { id: a.id, date: a.date,
+                recompense: texte(a.recompense) ? a.recompense : "", titre: a.titre,
+                prix: Math.max(0, fini(a.prix)) } : null;
+        }),
+        sagas: tableau(lu.sagas, (s) =>
+        {
+            console.log("colibri42");
+            const defis = tableau(s.defis, (d) =>   
+            {
+                return texte(d.id) && texte(d.titre) ? { id: d.id, titre: d.titre,
+                    ...(texte(d.auto) ? { auto: d.auto } : {}) } : null;
+            });
+            return Number.isInteger(s.numero) && (s.numero as number) >= 1 ? { numero: s.numero as number,
+                defis } : null;
+        }),
+        budget: {
+            plancher,
+            plafond: Math.max(plancher, fini(budgetLu.plafond, BUDGET_DEFAUT.plafond)),
+            revisions: tableau(budgetLu.revisions, (r) =>
+            {
+                return estJour(r.date) ? { date: r.date, plancher: fini(r.plancher, plancher),
+                    plafond: fini(r.plafond, BUDGET_DEFAUT.plafond), raison: texte(r.raison) ? r.raison : "" } : null;
+            }),
+            maj: optionnel(budgetLu.maj),
+        },
+        succes: tableau(lu.succes, (s) => { return texte(s.id) && estJour(s.date) ? { id: s.id,
+            date: s.date } : null; }),
+        quetes: tableau(lu.quetes, (q) =>
+        {
+            return texte(q.id) && estJour(q.debut) && estJour(q.fin) ? { id: q.id, debut: q.debut, fin: q.fin,
+                raison: texte(q.raison) ? q.raison : "" } : null;
+        }),
+        supprimes: (Array.isArray(lu.supprimes) ? lu.supprimes : []).filter(texte),  
+        reglages: reglagesLus(lu.reglages),
+        reglagesMaj: optionnel(lu.reglagesMaj),
+        plaisirs: tableau(lu.plaisirs, (p) =>
+        {
+            return texte(p.id) && texte(p.libelle) ? { id: p.id, libelle: p.libelle,
+                cout: Math.max(0, fini(p.cout)) } : null;
+        }),
+    };
+    // The sync settings exist only in the local copy, neer in a pushed one
+    if (objet(lu.sync) && texte(lu.sync.jeton) && texte(lu.sync.depot))
+    {
+        relu.sync = lu.sync as unknown as Etat["sync"];
+    }
+    return relu;
 }
 
 
@@ -71,135 +268,4 @@ export function modeDu(etat: Etat, j: Jour): Mode
 export function jourNormal(etat: Etat, j: Jour): boolean
 {
     return modeDu(etat, j) === "normal";
-}
-
-// Union by id, deletions travel as tombstones, keyed records keep the newest
-function unionId<T extends { id: string }>(a: T[], b: T[], morts: Set<string>,
-    prefere: (x: T, y: T) => T = (x) => { return x; }): T[]
-{
-    const m = new Map<string, T>();
-    for (const x of a)
-    {
-        m.set(x.id, x);
-    }
-    for (const y of b)
-    {
-        m.set(y.id, m.has(y.id) ? prefere(m.get(y.id)!, y) : y);
-    }
-    return [...m.values()].filter((x) => { return !morts.has(x.id); });
-}
-
-
-function parDate(x: { date: Jour }, y: { date: Jour }): number
-{
-    return x.date.localeCompare(y.date);
-}
-
-
-// A project edited last wins, at equal edit time the one with more steps done
-function plusRecent(x: Projet, y: Projet): Projet
-{
-    const mx = x.maj ?? 0;
-    const my = y.maj ?? 0;
-    if (mx !== my)
-    {
-        return mx > my ? x : y;
-    }
-    let fx = 0;
-    let fy = 0;
-    for (const e of x.etapes)
-    {
-        if (e.faite)
-        {
-            fx++;
-        }
-    }
-    for (const e of y.etapes)
-    {
-        if (e.faite)
-        {
-            fy++;
-        }
-    }
-    return fx >= fy ? x : y;
-}
-
-
-function unionDate<T extends { date: Jour; maj: number }>(a: T[], b: T[]): T[]
-{
-    const m = new Map<string, T>();
-    for (const x of [...a, ...b])
-    {
-        const deja = m.get(x.date);
-        // TODO : 2 devices editing the same weigh-in within one millisecond tie on maj and the
-        // local copy wins without a look at the values. Rare enough so far, never arbitrated
-        if (!deja || x.maj > deja.maj)
-        {
-            m.set(x.date, x);
-        } 
-    }
-    return [...m.values()].sort(parDate);
-}
-
-
-// Merge the local copy with the remote one. Nothing recorded on either device
-// is lost, which matters more than perfect conflict resolution for one user
-export function fusionner(local: Etat, distant: Etat): Etat
-{
-    const morts = new Set([...local.supprimes, ...distant.supprimes]);
-    // A weigh-in already sent to the Snotra journal on one side stays sent
-    const exportees = new Set<Jour>();   
-    for (const q of [...local.pesees, ...distant.pesees])
-    {
-        if (q.exportee)
-        {
-            exportees.add(q.date);
-        }
-    }
-    const pesees = unionDate(local.pesees, distant.pesees).map((p) =>
-    {
-        return exportees.has(p.date) ? { ...p, exportee: true } : p;
-    });
-    // One revisoin per date, the 1st of the sorted pair is kept
-    const derniere: Revision[] = [];
-    for (const r of [...local.budget.revisions, ...distant.budget.revisions].sort(parDate))
-    {
-        if (!derniere.length || r.date !== derniere[derniere.length - 1].date)
-        {
-            derniere.push(r);
-        }
-    }
-    const budget = derniere.length
-        ? { plancher: derniere[derniere.length - 1].plancher,
-            plafond: derniere[derniere.length - 1].plafond, revisions: derniere }
-        : local.budget;
-    const parNumero = new Map<number, Saga>();
-    for (const s of distant.sagas)
-    {
-        parNumero.set(s.numero, s);
-    }
-    for (const s of local.sagas)
-    {
-        parNumero.set(s.numero, s);
-    }
-    return {
-        ...distant,
-        ...local,
-        entrees: unionId(local.entrees, distant.entrees, morts)
-            .sort((x, y) => { return (x.date + x.heure).localeCompare(y.date + y.heure); }),
-        pesees,
-        mensurations: unionDate(local.mensurations, distant.mensurations),
-        modes: unionId(local.modes, distant.modes, morts),
-        // The last edited copy wins : a setp utnicked or renamed must not come back
-        projets: unionId(local.projets, distant.projets, morts, plusRecent),
-        plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
-        recompenses: unionId(local.recompenses, distant.recompenses, morts),
-        achats: unionId(local.achats, distant.achats, morts),
-        sagas: [...parNumero.values()].sort((x, y) => { return x.numero - y.numero; }),
-        budget,
-        succes: unionId(local.succes, distant.succes, new Set()),
-        quetes: unionId(local.quetes, distant.quetes, morts),
-        supprimes: [...morts],
-        creeLe: local.creeLe < distant.creeLe ? local.creeLe : distant.creeLe,
-    };
 }

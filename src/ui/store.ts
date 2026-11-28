@@ -1,28 +1,56 @@
 // Single in-memory store backed by localStorage. Every mutation goes through
-// mutr(), which settles time-based bonuses and persists the result
+// muter(), which settles time-based bonuses and persists the result
 import { useAbonnement } from "./abonnement";
 import type { Etat, Jour, Mensuration, Pesee } from "../core/types";
-import { etatDepuis, etatVide, fusionner, nouvelId } from "../core/etat";
+import { etatDepuis, etatVide, nouvelId } from "../core/etat";
+import { fusionner } from "../core/fusion";
 import { synchroniser } from "../core/sync";
 import { aujourdhui, lundi } from "../core/dates";
-import { enregistrer, type Brouillon } from "../core/regles";
+import { enregistrer, finaliser, rebaremer, type Brouillon } from "../core/regles";
 import { regler } from "../core/reglement";
-import { finaliser } from "../core/regles";
 import { XP } from "../config";
 
 const CLE = "saga-etat-v1";
 
+let vu: string | null = null;   // Last JSON this tab read from storage or wrote to it
+let bloque = false;             // Storage holds a state that can't be read nor put aside
+let alerte: string | null = null;
+
+
+// Back up an unreadable state under a separate key before overwriting anything
+// and if even that fails nothing is writen at all
 function charger(): Etat
 {
+    let brut: string | null = null;  
     try
     {
-        const brut = localStorage.getItem(CLE);
-        if (brut)
+        brut = localStorage.getItem(CLE);
+    }
+    catch { /* storage disabled, the app runs from memory */ }
+    if (brut)
+    {
+        vu = brut;
+        try
         {
             return etatDepuis(brut, aujourdhui());
         }
+        catch (err)
+        {
+            const cote = `${CLE}-illisible-${Date.now()}`;
+            const raison = (err as Error).message;
+            try
+            {
+                localStorage.setItem(cote, brut);
+                alerte = `Sauvegarde illisible (${raison}). Elle est gardée sous ${cote}, l'appli repart à vide.`;
+            }
+            catch
+            {
+                bloque = true;
+                alerte = `Sauvegarde illisible (${raison}) et impossible à mettre de côté : rien ne sera `
+                       + "enregistré pour ne pas l'écraser. Libère de la place dans le navigateur puis rouvre Saga.";
+            }
+        }
     }
-    catch { /* corrupted storage falls back to a fresh state */ }
     return etatVide(aujourdhui());
 }
 
@@ -40,13 +68,7 @@ function prevenir(liste: Set<() => void>)
     }
 }
 
-function persister()
-{
-    localStorage.setItem(CLE, JSON.stringify(etat));
-    prevenir(abonnes);
-}
-
-export function toast(texte: string)
+export function toast(texte: string, duree = 4200)
 {
     const id = nouvelId();
     toasts = [...toasts, { id, texte }].slice(-3);
@@ -55,16 +77,73 @@ export function toast(texte: string)
     {
         toasts = toasts.filter((t) => { return t.id !== id; });
         prevenir(abonnesToast);
-    }, 4200);
+    }, duree);
+}
+
+
+// What another tab wrote since this one last looked are merged in, never overwriten
+function rafraichir(): boolean
+{
+    let brut: string | null = null;
+    try
+    {
+        brut = localStorage.getItem(CLE);
+    }
+    catch (err)
+    {
+        console.warn("Saga : stockage illisible, l'onglet garde sa copie", err);
+        return false;
+    }
+    if (bloque || !brut || brut === vu)
+    {
+        return false;
+    }
+    vu = brut;
+    try
+    {  
+        const autre = etatDepuis(brut, aujourdhui());
+        etat = { ...fusionner(etat, autre), sync: autre.sync ?? etat.sync };
+        return true;
+    }   
+    catch (err)
+    {
+        // Another tab running a newer version wrote it : this one keep its own copy
+        console.warn("Saga : état d'un autre onglet illisible", err);
+        return false;
+    }
+}
+
+
+// The screens and the sync follow the change even when the browser refuses to store it
+function persister()
+{
+    prevenir(abonnes);
+    if (bloque)
+    {
+        toast("Saisie gardée en mémoire seulement : la sauvegarde illisible bloque l'enregistrement.", 8000);
+        return;
+    }
+    const brut = JSON.stringify(etat);
+    try
+    {
+        localStorage.setItem(CLE, brut);
+        vu = brut;
+    }
+    catch
+    {
+        toast("Stockage du navigateur plein : cette saisie sera perdue à la fermeture. Synchronise ou exporte "
+            + "une sauvegarde (onglet Plus), puis libère de la place.", 12000);
+    }
 }
 
 export function muter(f: (e: Etat) => Etat, messages: string[] = [])
 {
+    rafraichir();
     const avant = etat;
     const r = regler(f(etat), aujourdhui());
     etat = r.etat;
     persister();
-    [...messages, ...r.messages].forEach(toast);
+    [...messages, ...r.messages].forEach((m) => { toast(m); });
     if (etat !== avant)
     {
         planifierSynchro();
@@ -75,6 +154,8 @@ export function muter(f: (e: Etat) => Etat, messages: string[] = [])
 // a change waits a little so a bust of taps makes one commit, and leaving the
 // app flushes what is pending. Opening it pulls what other devices pushed
 
+// FIXME : 2 tabs syncing at the same moment both PUT on the same sha, one gets a 409 and
+// waits for the next change. Harmless so far, a lock shared between tabs would be cleaner
 const ATTENTE_SYNCHRO = 20_000;
 let minuterie: ReturnType<typeof setTimeout> | undefined;
 let enCours = false;
@@ -116,18 +197,20 @@ export async function synchroniserMaintenant(manuelle = false): Promise<void>
     enCours = true;
     enAttente = false;
     clearTimeout(minuterie);
+    rafraichir();
     const depart = etat;
     try
     {
         const r = await synchroniser(depart);
         const derniere = r.etat.sync!.derniere;
-        // Taps made while the request was running are merged in, not lost
+        // Taps made while the request was running, here or in another tab, are merged in
+        rafraichir();
         const change = etat !== depart;
         const neuf = !change ? r.etat : { ...fusionner(etat, r.etat), sync: { ...etat.sync!, derniere } };
         const reg = regler(neuf, aujourdhui());
         etat = reg.etat;
         persister();
-        reg.messages.forEach(toast);
+        reg.messages.forEach((m) => { toast(m); });
         erreurSignalee = false;
         if (manuelle)
         {
@@ -142,7 +225,7 @@ export async function synchroniserMaintenant(manuelle = false): Promise<void>
     {
         if (manuelle || !erreurSignalee)
         {
-            toast(`Synchro impossible : ${(err as Error).message.slice(0, 120)}`);
+            toast(`Synchro impossible : ${(err as Error).message.slice(0, 120)}`, 8000);
         }
         erreurSignalee = true;
         enAttente = true;
@@ -150,9 +233,21 @@ export async function synchroniserMaintenant(manuelle = false): Promise<void>
     finally { enCours = false; }
 }
 
+
+// The day changes at midnight veen with the screen left open : every view redraws
+// with the new date and the settlement runs
+function aMinuit()
+{
+    const d = new Date();
+    const demain = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 5);
+    setTimeout(() => { muter((e) => { return e; }); aMinuit(); }, demain.getTime() - d.getTime());
+}
+
+
 if (typeof window !== "undefined")
 {
     addEventListener("online", () => { if (enAttente) synchroniserMaintenant(); });
+    addEventListener("storage", (ev) => { if (ev.key === CLE && rafraichir()) prevenir(abonnes); });
     document.addEventListener("visibilitychange", () =>
     {
         if (document.visibilityState === "hidden" && enAttente)
@@ -160,6 +255,11 @@ if (typeof window !== "undefined")
             synchroniserMaintenant();
         }
     });
+    aMinuit();
+    if (alerte)
+    {
+        toast(alerte, 20000);
+    }
 }
 
 
@@ -193,7 +293,7 @@ export function noter(b: Brouillon)
 {
     const r = enregistrer(etat, b);
     let gain = 0;
-    let ecran = 0; 
+    let ecran = 0;
     for (const e of r.entrees)
     {
         gain += e.xp;
@@ -214,25 +314,66 @@ export function noter(b: Brouillon)
           [parts.length ? parts.join(" - ") : "Noté", ...autres]);
 }
 
+
+// A weigh-in taken back : its record goes, with a dated tombstone so a sync can't bring it back
+function retirerPesee(e: Etat, date: Jour): Etat
+{
+    const retraits = (e.peseesRetirees ?? []).filter((r) => { return r.date !== date; });
+    return { ...e, pesees: e.pesees.filter((p) => { return p.date !== date; }),
+             peseesRetirees: [...retraits, { date, maj: Date.now() }] };
+}
+
+
+// Deleting a journal line also undoes what it stood for (the pesée, a ticked étape), then
+// the day is scored again : a cumul that lost a part keeps its caps
 export function supprimer(id: string)
 {
+    const ligne = etat.entrees.find((x) => { return x.id === id; });
+    if (!ligne)
+    {
+        return;
+    }
     muter((e) =>
     {
-        return { ...e, entrees: e.entrees.filter((x) => { return x.id !== id; }), supprimes: [...e.supprimes, id] };
+        let suite: Etat = { ...e, entrees: e.entrees.filter((x) => { return x.id !== id; }),
+                            supprimes: [...e.supprimes, id] };
+        if (ligne.type === "pesee")
+        {
+            suite = retirerPesee(suite, ligne.date);
+        }
+        if (ligne.type === "etape" || ligne.type === "projet_clos")
+        {
+            suite = { ...suite, projets: suite.projets.map((p) =>
+            {
+                if (p.id !== ligne.projet)
+                {
+                    console.log("colibri apres");
+                    return p;
+                }
+                if (ligne.type === "projet_clos")
+                {
+                    return { ...p, clos: undefined, maj: Date.now() };
+                }
+                const etapes = p.etapes.map((s) => { return s.id === ligne.etape ? { id: s.id, titre: s.titre } : s; });
+                return { ...p, etapes, maj: Date.now() };
+            }) };
+        }
+        return rebaremer(suite, ligne.date);
     }, ["Supprimé"]);
 }
 
 
-export function sauverPesee(p: Omit<Pesee, "maj">)
+export function sauverPesee(p: Omit<Pesee, "maj" | "exportee">)
 {
-    const existe = etat.pesees.some((x) => { return x.date === p.date; });
+    // The journal line, not the record, says whether the day was already counted
+    const notee = etat.entrees.some((x) => { return x.type === "pesee" && x.date === p.date; });
     muter((e) =>
     {
         const pesees = [...e.pesees.filter((x) => { return x.date !== p.date; }), { ...p, maj: Date.now() }];
         pesees.sort((a, b) => { return a.date.localeCompare(b.date); });
         return { ...e, pesees };
-    }); 
-    if (!existe)
+    });
+    if (!notee) 
     {
         noter({ type: "pesee", date: p.date });
     }
@@ -248,8 +389,9 @@ export function sauverMensuration(m: Omit<Mensuration, "maj">)
     const cle = `mensuration:${lundi(m.date)}`;
     muter((e) =>
     {
-        const autres = e.mensurations.filter((x) => { return x.date !== m.date; });
-        const suite = { ...e, mensurations: [...autres, { ...m, maj: Date.now() }] };
+        const mensurations = [...e.mensurations.filter((x) => { return x.date !== m.date; }), { ...m, maj: Date.now() }];
+        mensurations.sort((a, b) => { return a.date.localeCompare(b.date); }); 
+        const suite = { ...e, mensurations };
         if (e.entrees.some((x) => { return x.type === "bonus" && x.cle === cle; }))
         {
             return suite;

@@ -1,9 +1,10 @@
 // Read-only views computed from the state - levels, treat budget, screen time
 // weekly streaks and current saga without mutating anything
-import type { Domaine, Etat, Jour, Plaisir } from "./types";
-import { CIBLES_SEMAINE, PLAISIRS, RANGS, SAGA_SEMAINES } from "../config";
+import type { Domaine, Etat, Jour, Plaisir, TacheJour } from "./types";
+import { CIBLES_SEMAINE, PLAISIRS, RANGS, SAGA_SEMAINES, XP } from "../config";
 import { ajouterJours, ecartJours, joursDe, lundi, mois } from "./dates";
 import { jourNormal, reglages } from "./etat";
+import { minutesTache } from "./regles";
 
 // XP and levels
 
@@ -52,12 +53,18 @@ export function seuilNiveau(n: number): number
 
 export function niveau(xp: number): { niveau: number; dans: number; pour: number }
 {
-    let n = 1;
-    while (xp >= seuilNiveau(n + 1))
+    // Closed form of 50 n (n - 1) <= xp, then nudged for rounding to avoid a loop on huge XP values
+    const x = Number.isFinite(xp) ? Math.max(0, xp) : 0;
+    let n = Math.max(1, Math.floor((1 + Math.sqrt(1 + x / 12.5)) / 2));
+    while (n > 1 && x < seuilNiveau(n))
+    {
+        n--;
+    }
+    if (x >= seuilNiveau(n + 1))
     {
         n++;
     }
-    return { niveau: n, dans: xp - seuilNiveau(n), pour: seuilNiveau(n + 1) - seuilNiveau(n) };
+    return { niveau: n, dans: x - seuilNiveau(n), pour: seuilNiveau(n + 1) - seuilNiveau(n) };
 }  
 
 export function rang(n: number): string
@@ -196,7 +203,7 @@ export function ecrans(etat: Etat, j: Jour): Ecrans
 
 // Weekly streaks
 
-function compteJour(etat: Etat, j: Jour, cible: string): boolean
+function compteAutre(etat: Etat, j: Jour, cible: string): boolean
 {
     return etat.entrees.some((e) =>
     {
@@ -208,12 +215,20 @@ function compteJour(etat: Etat, j: Jour, cible: string): boolean
         {
             return e.type === "repas" && e.niveau !== "non";
         }
-        if (cible === "menage" || cible === "admin" || cible === "projet")
-        {
-            return e.type === "tache" && e.quoi === cible;
-        }  
         return e.type === cible;
     });
+}
+
+const TACHES_JOUR: ReadonlySet<string> = new Set(["menage", "admin", "projet"]);
+
+// A task validates the day from its threshold on, summed over the day
+function compteJour(etat: Etat, j: Jour, cible: string): boolean
+{
+    if (TACHES_JOUR.has(cible))
+    {
+        return minutesTache(etat, j, cible as TacheJour) >= XP.tacheSeuilMin;
+    }
+    return compteAutre(etat, j, cible);
 }
 
 
@@ -232,13 +247,14 @@ export function semaineCible(etat: Etat, debut: Jour, cible: { id: string; jours
     let faits = 0;
     for (const j of jours)
     {
+        // A weigh-in during a trip neither raises the target nor fills it
         if (jourNormal(etat, j))
         {
             normaux++;
-        }
-        if (compteJour(etat, j, cible.id))
-        {
-            faits++;
+            if (compteJour(etat, j, cible.id))
+            {
+                faits++;
+            }
         }
     }
     const attendus = Math.ceil(cible.jours * normaux / 7);

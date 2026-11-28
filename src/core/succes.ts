@@ -1,7 +1,9 @@
 // Achievements earned once and kept forever, rewarding consistency and
 // comebacks (B2, C9)
-import type { Etat, Jour } from "./types";
+import type { Etat, Jour, TacheJour } from "./types";
 import { niveau, series, xpTotal } from "./bilan";
+import { minutesTache } from "./regles";
+import { XP } from "../config";
 
 export interface DefSucces { id: string; titre: string; detail: string; test: (e: Etat, j: Jour) => boolean }
 
@@ -18,8 +20,8 @@ function nType(e: Etat, type: Entree["type"]): number
     return n(e, (x) => { return x.type === type; });
 }
 
-// Distinct days a household task was validated, not the number of entries
-function joursTache(e: Etat, quoi: string): number
+// Distinct days a household task reached its threshold, not the number of entries
+function joursTache(e: Etat, quoi: TacheJour): number
 {
     const jours = new Set<string>();
     for (const x of e.entrees)
@@ -29,7 +31,15 @@ function joursTache(e: Etat, quoi: string): number
           jours.add(x.date);
         }
     }
-    return jours.size;
+    let n = 0;
+    for (const j of jours)
+    {
+        if (minutesTache(e, j, quoi) >= XP.tacheSeuilMin)
+        {
+            n++;
+        }
+    }
+    return n;
 }
 
 
@@ -119,6 +129,6 @@ export const SUCCES: DefSucces[] = [
     { id: "niveau-15", titre: "Valkyrie", detail: "Atteindre le niveau 15",
       test: (e) => { return niveau(xpTotal(e)).niveau >= 15; } },
     { id: "defis-3", titre: "Saga accomplie", detail: "Réussir les trois défis d'une saga",
-      test: (e) => { return e.sagas.some((s) => { return s.defis.length === 3 && sagaComplete(e, s.numero,
+      test: (e) => { return e.sagas.some((s) => { return s.defis.length >= 3 && sagaComplete(e, s.numero,
           s.defis); }); } },
 ];

@@ -1,11 +1,12 @@
 // More : disruption modes, sync and backups, settings, eye-care sheet
 import { useState } from "preact/hooks";
-import type { Mode, Pesee, Reglages } from "../core/types";
+import type { Etat, Mode, PeriodeMode, Pesee, Reglages } from "../core/types";
 import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
-import { etatDepuis, fusionner, nouvelId, reglages } from "../core/etat";
+import { etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
+import { fusionner } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
 import { lireCsv, lireCsvDistant } from "../core/sync";
-import { MODES, REGLAGES_DEFAUT } from "../config";
+import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
 // owner/name of a GitHub repository, the characters GitHub allow in each
@@ -56,26 +57,32 @@ function Modes()
     avenir.sort((a, b) => { return a.debut.localeCompare(b.debut); });
     const declarer = () =>
     {
-        const p = { id: nouvelId(), mode, debut, fin, planifie: debut > j, libelle: libelle || undefined };
+        const p = { id: nouvelId(), mode, debut, fin, planifie: debut > j, libelle: libelle || undefined,
+                    maj: Date.now() };
         muter((e) => { return { ...e, modes: [...e.modes, p] }; },
               [debut > j ? "Perturbation planifiée" : "Mode activé"]);
     };
-    // A running disruption ends yesterday, never before its own 1st day
-    const terminer = (id: string) =>
-    {
-        const hier = ajouterJours(j, -1);
-        muter((e) =>
-        {
-            return { ...e, modes: e.modes.map((x) => { return x.id === id ? { ...x,
-                fin: hier < x.debut ? x.debut : hier } : x; }) };
-        }, ["Retour au mode normal"]);
-    };
-    const oublier = (id: string) =>
+    const oublier = (id: string, messages: string[] = []) =>
     {
         muter((e) =>
         {
             return { ...e, modes: e.modes.filter((x) => { return x.id !== id; }), supprimes: [...e.supprimes, id] };
-        });
+        }, messages);
+    };
+    // End an active disruption yesterday, or delete it outright if it started today
+    const terminer = (m: PeriodeMode) =>
+    {
+        if (m.debut >= j)
+        {
+            oublier(m.id, ["Retour au mode normal"]);
+            return;
+        }
+        const hier = ajouterJours(j, -1);
+        muter((e) =>
+        {
+            return { ...e, modes: e.modes.map((x) => { return x.id === m.id ? { ...x, fin: hier,
+                maj: Date.now() } : x; }) };
+        }, ["Retour au mode normal"]);
     };
     const declarables = (Object.keys(MODES) as Mode[]).filter((m) => { return m !== "normal"; });
     return (
@@ -108,7 +115,7 @@ function Modes()
                             <span class="quoi">{MODES[m.mode].icone} {m.libelle ?? MODES[m.mode].libelle}</span>
                             <span class="aide">{joli(m.debut)} au {joli(m.fin)}</span> 
                             {m.debut <= j
-                                ? <button type="button" class="petit" onClick={() => terminer(m.id)}>Terminer</button>
+                                ? <button type="button" class="petit" onClick={() => terminer(m)}>Terminer</button>
                                 : <button type="button" class="discret" aria-label="Supprimer" onClick={() => oublier(m.id)}>✕</button>}
                         </li>
                     ); })}
@@ -135,6 +142,8 @@ function importerPesees(pesees: Pesee[])
 }
 
 
+// TODO : the token sits in localStorage, readable by every page of the same origin. On a
+// shared Pages domain an other app of the account could read it : a dedicated origin is the real fix
 function Synchro()
 {
     const etat = useEtat();
@@ -290,13 +299,18 @@ function Parametres()
                                onChange={(e) =>
                                {
                                    const brut = e.currentTarget.value;
-                                   const val = c.type === "date" ? brut : nombre(brut); 
-                                   // An unreadable number leaves the setting as it was
-                                   if (val !== undefined && val !== "")
+                                   const val = c.type === "date" ? brut : nombre(brut);
+                                   // A value out of its range leaves the setting as it was
+                                   if (!reglageValide(c.k, val))
                                    {
-                                       muter((x) => { return { ...x, reglages: { ...x.reglages,
-                                           [c.k]: val } }; }, ["Réglage enregistré"]); 
+                                       const b = BORNES_REGLAGES[c.k];
+                                       toast(b === "date" ? `${c.l} : date invalide`
+                                                          : `${c.l} : entre ${b[0]} et ${b[1]}, réglage inchangé`);
+                                       e.currentTarget.value = String(r[c.k]);
+                                       return;
                                    }
+                                   muter((x) => { return { ...x, reglages: { ...x.reglages, [c.k]: val },
+                                                          reglagesMaj: Date.now() }; }, ["Réglage enregistré"]);
                                }} />
                     </Champ>
                 ); })}
@@ -308,19 +322,21 @@ function Parametres()
                     {
                         // The ceiling fllows a floor raised above it
                         muter((x) => { return { ...x, budget: { ...x.budget, plancher: v,
-                                                               plafond: Math.max(v, x.budget.plafond) } }; });
+                            plafond: Math.max(v, x.budget.plafond), maj: Date.now() } }; });
                     }} />
                 </Champ>
                 <Champ label="Plafond / semaine">
                     <Choix valeur={etat.budget.plafond} options={options([4, 5, 6, 7, 8])} onChange={(v) =>
                     {
                         muter((x) => { return { ...x, budget: { ...x.budget, plafond: Math.max(v,
-                            x.budget.plancher) } }; });
+                            x.budget.plancher), maj: Date.now() } }; });
                     }} />
                 </Champ>
             </div>
-            <button type="button" class="lien" onClick={() => muter((x) => { return { ...x, reglages: {} }; },
-                                                                    ["Réglages par défaut"])}>
+            <button type="button" class="lien" onClick={() => muter((x: Etat) =>
+            {
+                return { ...x, reglages: {}, reglagesMaj: Date.now() };
+            }, ["Réglages par défaut"])}>
                 Revenir aux valeurs par défaut ({Object.keys(REGLAGES_DEFAUT).length} réglages)
             </button>
         </Carte>

@@ -3,7 +3,7 @@
 // comeback quests) and unlocks achievements. Idempotent : each bonus has a key
 import type { Entree, Etat, Jour, Quete, Revision } from "./types";
 import { BUDGET_MIN_PLANCHER, PALIERS_POIDS, XP } from "../config";
-import { ajouterJours, lundi } from "./dates";
+import { ajouterJours, lundi, ouvre } from "./dates";
 import { jourNormal, modeDu, nouvelId } from "./etat";
 import { finaliser } from "./regles";
 import { moyenne7, pente, zone } from "./tendance";
@@ -39,7 +39,7 @@ function joursPonctuels(etat: Etat, debut: Jour, fin: Jour): number
     const jours = new Set<Jour>();
     for (const e of etat.entrees)
     {
-        if (e.type === "ponctuel" && e.date >= debut && e.date <= fin)
+        if (e.type === "ponctuel" && e.date >= debut && e.date <= fin && ouvre(e.date))
         {
             jours.add(e.date);
         }
@@ -228,6 +228,9 @@ export function propositionRevision(etat: Etat, aujour: Jour): Revision | null
         case "bande":
             plafond += 1;
             raison = "Six semaines dans la bande : le plafond monte d'un cran";
+            break;
+        case "vive":
+            raison = "Un peu plus vite que la bande : le budget reste le même";
             break;
         case "douce":
             raison = "Ça descend doucement : le budget reste le même";

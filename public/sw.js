@@ -1,8 +1,9 @@
 // Offline cache - network first for the page, cache first for hashed assets
 // The page is precached at install with every asset it links : an app
 // installed then opened offline at once still starts
-const CACHE = "saga-v2";
-const COQUILLE = ["./", "manifest.webmanifest", "icone.svg", "icone-192.png", "icone-512.png"];  
+const PREFIXE = "saga-";
+const CACHE = (PREFIXE + "v3");
+const COQUILLE = ["./", "manifest.webmanifest", "icone.svg", "icone-192.png", "icone-512.png"];
 
 
 // Hashed bundle files referenced by a build of index.html
@@ -14,15 +15,11 @@ function assetsDe(html)
     return [...trouves];
 }
 
-
-// Keep the cache to the current build : older bundles are dropped once a
-// fresh page has been fetchd
-async function garderSeulement(cache, actuels)
+// Read only this app's cache to leave other apps of the same origin alone
+async function enCache(req, options)
 {
-    const garder = new Set(actuels);
-    const perimes = (await cache.keys()).filter((req) => { return req.url.includes("/assets/") &&
-                                                          !garder.has(req.url); });
-    await Promise.all(perimes.map((req) => { return cache.delete(req); }));
+    const cache = await caches.open(CACHE);
+    return cache.match(req, options);
 }
 
 
@@ -52,10 +49,10 @@ async function installer()
     await self.skipWaiting();
 }
 
-// caches of an older version of this worker go, the current one takes the open pages
+// Caches of older versions of this worker go. Another app on the same origin is left alone
 async function activer()
 {
-    const anciens = (await caches.keys()).filter((k) => { return k !== CACHE; });
+    const anciens = (await caches.keys()).filter((k) => { return k.startsWith(PREFIXE) && k !== CACHE; });
     await Promise.all(anciens.map((k) => { return caches.delete(k); }));
     await self.clients.claim();
 }
@@ -64,55 +61,86 @@ self.addEventListener("install", (e) => { e.waitUntil(installer()); });
 self.addEventListener("activate", (e) => { e.waitUntil(activer()); });
 
 
-// A copy put aside once the response has gone back to the page
-function ranger(req, copie)
+// New bundles first, then the page, old bundles last : a cut halfway leave the
+// previous version whole (démarrage hors ligne)
+async function adopter(html)
 {
-    caches.open(CACHE).then((c) => { return c.put(req, copie); });
+    const cache = await caches.open(CACHE);
+    const actuels = assetsDe(html);
+    const deja = await Promise.all(actuels.map((url) => { return cache.match(url); }));
+    await cache.addAll(actuels.filter((_, i) => { return !deja[i]; }));
+    await cache.put("./", new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
+    const garder = new Set(actuels);
+    const perimes = (await cache.keys()).filter((req) => { return req.url.includes("/assets/") &&
+                                                          !garder.has(req.url); });
+    await Promise.all(perimes.map((req) => { return cache.delete(req); }));
 }
 
-async function pageReseau(req)
+
+// An HTTP error or a failed fetch both fall back on the stored page
+async function page(e)
 {
-    const resp = await fetch(req);
-    if (resp.ok)
+    let resp;
+    try
     {
-        const cache = await caches.open(CACHE);
-        await cache.put("./", resp.clone());
-        garderSeulement(cache, assetsDe(await resp.clone().text()));
+        resp = await fetch(e.request);
     }
+    catch (err)
+    {
+        const deja = await enCache("./");
+        if (deja)
+        {
+            return deja;
+        }
+        throw err;
+    }
+    if (!resp.ok)
+    {
+        return (await enCache("./")) ?? resp;
+    }
+    const html = await resp.clone().text();
+    e.waitUntil(adopter(html).catch((err) => { console.warn("Saga : nouvelle version pas encore en cache", err); }));
     return resp;
 }
 
 
-async function asset(req)
+// Store the copy under waitUntil because the worker can be stopped before it finishes
+function ranger(e, resp)
 {
-    const deja = await caches.match(req);
+    e.waitUntil(caches.open(CACHE).then((c) => { return c.put(e.request, resp); }));
+}
+
+async function asset(e)
+{
+    const deja = await enCache(e.request);
     if (deja)
     {
         return deja;
     }
-    const resp = await fetch(req);
+    const resp = await fetch(e.request);
     if (resp.ok)
     {
-        ranger(req, resp.clone());
+        ranger(e, resp.clone());
     }
     return resp;
 }
 
 
-async function autre(req)
+async function autre(e)
 {
     try
     {
-        const resp = await fetch(req);
+        const resp = await fetch(e.request);
         if (resp.ok)
         {
-            ranger(req, resp.clone());
+            ranger(e, resp.clone());
+            return resp;
         }
-        return resp;
+        return (await enCache(e.request, { ignoreSearch: true })) ?? resp;
     }
-    catch (err)   
+    catch (err)
     {
-        const deja = await caches.match(req, { ignoreSearch: true });
+        const deja = await enCache(e.request, { ignoreSearch: true });
         if (deja)
         {
             return deja;
@@ -131,14 +159,14 @@ self.addEventListener("fetch", (e) =>
     }
     if (req.mode === "navigate")
     {
-        e.respondWith(pageReseau(req).catch(() => { return caches.match("./"); }));
+        e.respondWith(page(e));
     }
     else if (url.pathname.includes("/assets/"))
     {
-        e.respondWith(asset(req));
+        e.respondWith(asset(e));
     }
     else
     {
-        e.respondWith(autre(req));
+        e.respondWith(autre(e));
     }
 });

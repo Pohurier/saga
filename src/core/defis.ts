@@ -1,7 +1,7 @@
 // Saga challenges checked automatically from the journal when possible so a
 // tick reflects logged entries. Manual ones (books, novels) stay on the honour system
 import type { Activite, Defi, Etat, Jour } from "./types";
-import { ajouterJours, joursDe, lundi } from "./dates";
+import { ajouterJours, joursDe, lundi, ouvre } from "./dates";
 
 export interface Suivi { fait: boolean; progres: string }
 
@@ -129,11 +129,11 @@ export const CATALOGUE_DEFIS: DefCatalogue[] = [
         id: "heure-2", titre: "Arriver à l'heure 4 jours sur 5, deux semaines de suite",
         suivi: (e, d, f) =>
         {
-            // A day on time counts once, however many entries it hold
+            // A working day on time counts once, however many entries it hold
             const ponctuels = new Set<Jour>();
             for (const y of e.entrees)
             {
-                if (y.type === "ponctuel")
+                if (y.type === "ponctuel" && ouvre(y.date))
                 {
                     ponctuels.add(y.date);
                 }

@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { etatVide } from "../src/core/etat";
+
+const CLE = "saga-etat-v1";
+
+// In-memory localStorage mock - plein throws like a full quota
+// and sauf lists the keys still accepted
+function stockage(depart: Record<string, string>, plein = false, sauf: string[] = [])
+{
+    const m = new Map(Object.entries(depart));
+    const s = {
+        getItem: (k: string) => { return m.get(k) ?? null; },
+        setItem: (k: string, v: string) =>
+        {
+            if (plein && !sauf.includes(k))
+            {
+                throw new DOMException("quota", "QuotaExceededError");
+            }
+            m.set(k, v);
+        },
+        removeItem: (k: string) => { m.delete(k); },
+    };
+    vi.stubGlobal("localStorage", s);
+    return m;
+}
+
+// The eye breaks recorded. A surprise bonus may ride along, drawn 1 time in 12
+function yeux(entrees: { type: string }[]): number
+{
+    return entrees.filter((e) => { return e.type === "yeux"; }).length;
+}
+
+async function magasin()
+{
+    vi.resetModules();
+    return import("../src/ui/store");
+}
+
+const AUJ = new Date();
+const jour = `${AUJ.getFullYear()}-${String(AUJ.getMonth() + 1).padStart(2, "0")}-${String(AUJ.getDate()).padStart(2, "0")}`;
+
+
+describe("store", () =>
+{
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("sets an unreadable backup aside before writing anything", async () =>
+    {
+        const futur = JSON.stringify({ version: 2, entrees: [{ id: "x" }], pesees: [{ date: jour, poids: 90 }] });
+        const m = stockage({ [CLE]: futur });
+        const s = await magasin();
+        s.noter({ type: "yeux", date: jour });
+        const cote = [...m.keys()].find((k) => { return k.startsWith(`${CLE}-illisible-`); });
+        expect(cote).toBeDefined();
+        expect(m.get(cote!)).toBe(futur);
+    });
+
+    it("writes nothing at all when the unreadable backup can't be set aside", async () =>
+    {
+        const futur = JSON.stringify({ version: 2, entrees: [] });
+        const m = stockage({ [CLE]: futur }, true);
+        const s = await magasin();
+        s.noter({ type: "yeux", date: jour });
+        expect(m.get(CLE)).toBe(futur);
+        expect(yeux(s.lireEtat().entrees)).toBe(1);
+    });
+
+    it("keeps the change in memory and goes on when storage is full", async () =>
+    {
+        stockage({}, true);
+        const s = await magasin();
+        // A throw here fails the test by itself
+        s.noter({ type: "yeux", date: jour });
+        expect(yeux(s.lireEtat().entrees)).toBe(1);
+    });
+
+    it("merges what another tab wrote instead of overwriting it", async () =>
+    {
+        const m = stockage({});
+        const a = await magasin();
+        a.noter({ type: "yeux", date: jour });
+        // Tab B reads the same storage, records an outing in its état and writes it back
+        const b = JSON.parse(m.get(CLE)!);
+        b.entrees.push({ id: "zz-autre-onglet", type: "dehors", minutes: 30, date: jour, heure: "07:00", xp: 0, or: 0,
+                         gainEcran: 0, domaine: "esprit" });
+        m.set(CLE, JSON.stringify(b));
+        a.noter({ type: "pomodoro", date: jour });
+        const ecrit = JSON.parse(m.get(CLE)!);
+        const types = ecrit.entrees.map((e: { type: string }) => { return e.type; });
+        expect(types).toContain("yeux");
+        expect(types).toContain("dehors");
+        expect(types).toContain("pomodoro");
+    });
+
+    it("deletes the weigh-in record with its line, and a new one recreates the line", async () =>
+    {
+        stockage({ [CLE]: JSON.stringify(etatVide(jour)) });
+        const s = await magasin();
+        s.sauverPesee({ date: jour, poids: 90 });
+        const ligne = s.lireEtat().entrees.find((e) => { return e.type === "pesee"; })!;
+        s.supprimer(ligne.id);
+        expect(s.lireEtat().pesees).toEqual([]);
+        expect(s.lireEtat().peseesRetirees?.[0].date).toBe(jour);
+        s.sauverPesee({ date: jour, poids: 89.5 });
+        expect(s.lireEtat().pesees).toHaveLength(1);
+        expect(s.lireEtat().entrees.filter((e) => { return e.type === "pesee"; })).toHaveLength(1);
+    });
+
+    it("keeps the chore cap after deleting part of the cumul", async () =>
+    {
+        stockage({});
+        const s = await magasin();
+        s.noter({ type: "tache", date: jour, quoi: "menage", minutes: 10, heure: "08:00" });
+        s.noter({ type: "tache", date: jour, quoi: "menage", minutes: 20, heure: "09:00" });
+        s.supprimer(s.lireEtat().entrees.find((e) => { return e.type === "tache" && e.heure === "08:00"; })!.id);
+        s.noter({ type: "tache", date: jour, quoi: "menage", minutes: 10, heure: "10:00" });
+        let xp = 0;
+        for (const e of s.lireEtat().entrees)
+        {
+            if (e.type === "tache")
+            {
+                xp += e.xp;
+            }
+        }
+        expect(xp).toBe(25);
+    });
+
+    it("unticks the step when its journal line is deleted", async () =>
+    {
+        const e = { ...etatVide(jour), projets: [{ id: "p", titre: "Article", domaine: "forge" as const,
+                                                   etapes: [{ id: "s", titre: "Intro" }] }] };
+        stockage({ [CLE]: JSON.stringify(e) });
+        const s = await magasin();
+        s.muter((x) => { return { ...x, projets: [{ ...x.projets[0], etapes: [{ id: "s", titre: "Intro",
+            faite: jour }] }] }; });
+        s.noter({ type: "etape", date: jour, projet: "p", etape: "s" });
+        const ligne = s.lireEtat().entrees.find((x) => { return x.type === "etape"; })!;
+        s.supprimer(ligne.id);
+        expect(s.lireEtat().projets[0].etapes).toEqual([{ id: "s", titre: "Intro" }]);
+    });
+});

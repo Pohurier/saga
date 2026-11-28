@@ -2,7 +2,8 @@
 // JSON file of a private repository, new weigh-ins are appended to the Snotra
 // daily journal so the R analysis picks them up without retyping
 import type { Etat, Pesee, SyncGithub } from "./types";
-import { etatDepuis, fusionner } from "./etat";
+import { etatDepuis } from "./etat";
+import { fusionner } from "./fusion";
 
 
 // The token travels to this host only, a repository or a path typed by the user can't redirect it
@@ -61,7 +62,39 @@ async function lire(s: SyncGithub, chemin: string): Promise<Fichier | null>
         throw new Error(`Lecture de ${chemin} : ${r.status} ${await r.text()}`);
     }
     const j = await r.json();
-    return { contenu: b64decode(j.content), sha: j.sha };
+    if (j.type !== "file")
+    {
+        throw new Error(`${chemin} n'est pas un fichier dans ${s.depot}`);
+    }
+    if (j.encoding === "base64")
+    {
+        return { contenu: b64decode(j.content), sha: j.sha };
+    }
+    // Above 1 MB the API sends an empty content with encoding "none", the raw media type
+    // gives the bytes : https://docs.github.com/en/rest/repos/contents
+    const brut = await fetch(url, { headers: { ...entetes(s), Accept: "application/vnd.github.raw+json" },
+                                    cache: "no-store" });
+    if (!brut.ok)
+    {
+        throw new Error(`Lecture brute de ${chemin} : ${brut.status} ${await brut.text()}`);
+    }
+    return { contenu: await brut.text(), sha: j.sha };
+}
+
+
+// Personal data never goes to a public repository, even one typed by mistake
+async function verifierPrive(s: SyncGithub)
+{
+    const r = await fetch(urlApi(`/repos/${s.depot}`), { headers: entetes(s), cache: "no-store" });
+    if (!r.ok)
+    {
+        throw new Error(`Dépôt ${s.depot} : ${r.status}. Vérifie son nom et les droits du jeton.`);
+    }
+    const j = await r.json();
+    if (j.private !== true)
+    {
+        throw new Error(`Le dépôt ${s.depot} est public : rien n'y est envoyé. Choisis un dépôt privé.`);
+    }
 }
 
 
@@ -93,24 +126,72 @@ function lignesDe(csv: string): string[]
 }  
 
 // One line of data/journal_quotidien.csv, same columns as the handwritten notebook
-export function ligneCsv(p: Pesee): string
+export function ligneCsv(p: Pesee, objectif05 = "", objectif10 = ""): string
 {
-    return [p.date, f1(p.poids), f1(p.fat), f1(p.eau), f1(p.muscles), f1(p.os), "", "", "appli"].join(",");
+    return [p.date, f1(p.poids), f1(p.fat), f1(p.eau), f1(p.muscles), f1(p.os), objectif05, objectif10,
+            "appli"].join(",");
 }
 
 
-// Append the weigh-ins the csv doesn't hold yet, keeping chronological order
-export function completerCsv(csv: string, pesees: Pesee[]): { csv: string; ajoutees: string[] }
+// The 5 measures of a line as the app writes them : a correction differs here, a
+// rewrite of 70.70 as 70.7 doesn't
+function mesures(l: string): string
+{
+    return l.split(",").slice(1, 6).map((c) => { return c.trim() === "" ? "" : f1(Number(c)); }).join(",");
+}
+
+export interface Completion { csv: string; ajoutees: string[]; corrigees: string[]; retirees: string[] }
+
+
+// Bring the csv in line with the weigh-ins : new days appended, a corrected day rewritten
+// with its objective columns kept, a deleted day removed if the app wrote it. A
+// handwritten line is never removed
+export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = []): Completion
 {
     // The notebook leaves rows of bare commas, they carry nothing
     const lignes = lignesDe(csv).filter((l) => { return l.trim() !== "" && !/^,+$/.test(l); });
     const entete = lignes.shift()
         ?? "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
-    const presentes = new Set(lignes.map((l) => { return l.split(",")[0]; }));
-    const nouvelles = pesees.filter((p) => { return !presentes.has(p.date); });
-    const toutes = [...lignes, ...nouvelles.map(ligneCsv)];
-    toutes.sort((a, b) => { return a.slice(0, 10).localeCompare(b.slice(0, 10)); });
-    return { csv: [entete, ...toutes].join("\n") + "\n", ajoutees: nouvelles.map((p) => { return p.date; }) };
+    const parDate = new Map(pesees.map((p) => { return [p.date, p]; }));
+    const enlever = new Set(retraits);
+    const r: Completion = { csv: "", ajoutees: [], corrigees: [], retirees: [] };
+    const vues = new Set<string>();
+    const gardees: string[] = [];
+    for (const l of lignes)
+    {
+        const c = l.split(",");
+        const p = parDate.get(c[0]);
+        if (p && !vues.has(c[0]))
+        {
+            vues.add(c[0]);
+            const neuve = ligneCsv(p, c[6] ?? "", c[7] ?? "");
+            const corrigee = mesures(neuve) !== mesures(l);
+            gardees.push(corrigee ? neuve : l);
+            if (corrigee)
+            {
+                r.corrigees.push(p.date);
+            }
+        }
+        else if (!p && enlever.has(c[0]) && (c[8] ?? "").trim() === "appli")
+        {
+            r.retirees.push(c[0]);
+        }
+        else
+        {
+            gardees.push(l);
+        }
+    }
+    for (const p of pesees)
+    {
+        if (!vues.has(p.date))
+        {
+            gardees.push(ligneCsv(p));
+            r.ajoutees.push(p.date);
+        }
+    }
+    gardees.sort((a, b) => { return a.slice(0, 10).localeCompare(b.slice(0, 10)); });
+    r.csv = [entete, ...gardees].join("\n") + "\n";
+    return r;
 }
 
 export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: string }>
@@ -120,6 +201,7 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     {
         throw new Error("Synchronisation non configurée");
     }
+    await verifierPrive(s);
     const distantFichier = await lire(s, s.cheminEtat);
     let etat = local;
     if (distantFichier)
@@ -130,18 +212,41 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     if (s.cheminCsv)
     {
         const aExporter = etat.pesees.filter((p) => { return !p.exportee; });
-        if (aExporter.length) 
+        const vivantes = new Set(etat.pesees.map((p) => { return p.date; }));
+        // XXX : tombstones of deleted weigh-ins are never pruned. One per deletion, that's
+        // small, but a rule for when a device can forget them is still open
+        const aRetirer = (etat.peseesRetirees ?? []).filter((x) => { return !x.horsCsv && !vivantes.has(x.date); });
+        if (aExporter.length || aRetirer.length)
         {
             const csv = await lire(s, s.cheminCsv);
-            const { csv: neuf, ajoutees } = completerCsv(csv?.contenu ?? "", aExporter);
-            if (ajoutees.length)
+            const c = completerCsv(csv?.contenu ?? "", aExporter, aRetirer.map((x) => { return x.date; }));
+            const parts: string[] = [];
+            if (c.ajoutees.length)
             {
-                await ecrire(s, s.cheminCsv, neuf, csv?.sha, `data : add ${ajoutees.length} weigh-in(s) from the app`);
+                parts.push(`add ${c.ajoutees.length}`);
+            }
+            if (c.corrigees.length)
+            {
+                parts.push(`correct ${c.corrigees.length}`);
+            }
+            if (c.retirees.length)
+            {
+                parts.push(`remove ${c.retirees.length}`);
+            }
+            if (parts.length)
+            {
+                await ecrire(s, s.cheminCsv, c.csv, csv?.sha, `data : ${parts.join(", ")} weigh-in(s) from the app`);
             }
             const faites = new Set(aExporter.map((p) => { return p.date; }));
-            etat = { ...etat, pesees: etat.pesees.map((p) => { return faites.has(p.date) ? { ...p,
-                exportee: true } : p; }) };
-            resume = `${ajoutees.length} pesée(s) ajoutée(s) au journal Snotra. `;
+            const sorties = new Set(aRetirer.map((x) => { return x.date; }));
+            etat = { ...etat,
+                     pesees: etat.pesees.map((p) => { return faites.has(p.date) ? { ...p, exportee: true } : p; }),
+                     peseesRetirees: (etat.peseesRetirees ?? []).map((x) =>
+                     {
+                         return sorties.has(x.date) ? { ...x, horsCsv: true } : x;
+                     }) };
+            resume = `Journal Snotra : ${c.ajoutees.length} ajoutée(s), ${c.corrigees.length} corrigée(s), `
+                   + `${c.retirees.length} retirée(s). `;
         }
     }
     // The token nver leaves the device

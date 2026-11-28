@@ -94,6 +94,7 @@ type Ton = "or" | "givre" | "vert" | "alerte";
 
 export function Barre({ valeur, max, ton = "or" }: { valeur: number; max: number; ton?: Ton })
 {
+    // A bar with nothing to reach yet (max 0, rien de gagné) is drawn empty
     const p = max > 0 ? Math.max(0, Math.min(100, (valeur / max) * 100)) : 0;
     return <div class="barre"><div class={`barre-remplie ${ton}`} style={{ width: `${p}%` }} /></div>;
 }

@@ -59,9 +59,10 @@ export function pente(pesees: Pesee[], fin: Jour, jours: number, minPoints = 6):
     return pentes.length ? mediane(pentes) * 7 : null;
 }
 
-export type Zone = "rapide" | "bande" | "douce" | "stable" | "hausse" | "inconnue";
+export type Zone = "rapide" | "vive" | "bande" | "douce" | "stable" | "hausse" | "inconnue";
 
-// Classify a weekly slope. Faster than 1.2 kg/week is flagged, never rewarded
+// Classify a weekly slope - the reward stop at 1 kg/week and caution starts at 1.2
+// (docs/CAHIER_DES_CHARGES.md, D8)
 export function zone(p: number | null): Zone
 {
     if (p === null)
@@ -71,6 +72,10 @@ export function zone(p: number | null): Zone
     if (p < -1.2)
     {
         return "rapide";
+    }
+    if (p < -1)
+    {
+        return "vive";
     }
     if (p <= -0.5)
     {
@@ -89,6 +94,7 @@ export function zone(p: number | null): Zone
 
 export const LIBELLE_ZONE: Record<Zone, string> = { 
     rapide: "Très rapide : ralentis un peu, on vise la durée",
+    vive: "Un peu au-dessus de la bande : pas de bonus, rien d'inquiétant",
     bande: "Dans la bande 0,5-1 kg/sem",
     douce: "Ça descend doucement",
     stable: "Stable",

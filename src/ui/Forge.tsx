@@ -4,11 +4,12 @@ import type { Entree, Etape, Etat, Projet } from "../core/types";
 import { aujour, muter, noter, useEtat } from "./store";
 import { duJour } from "../core/regles";
 import { nouvelId } from "../core/etat";
-import { ajouterJours, joursDe, lundi, joli } from "../core/dates";
+import { ajouterJours, joursDe, lundi, joli, versJour } from "../core/dates";
 import { XP } from "../config";
 import { BoutonIcone, Carte, Choix, LONGUEUR_TITRE, Pastilles } from "./composants";
 
-interface Minuteur { phase: "travail" | "pause"; debut: number; duree: number }
+// fini : the work phase is over and waits for its answer, which survives a tab change
+interface Minuteur { phase: "travail" | "pause"; debut: number; duree: number; fini?: boolean }
 const CLE_MINUTEUR = "saga-minuteur";
 
 
@@ -20,22 +21,60 @@ function lireMinuteur(): Minuteur | null
 
 function ecrireMinuteur(m: Minuteur | null)
 {
-    if (m)
+    try
     {
-        localStorage.setItem(CLE_MINUTEUR, JSON.stringify(m));
+        if (m)
+        {
+            localStorage.setItem(CLE_MINUTEUR, JSON.stringify(m));
+        }
+        else
+        {
+            localStorage.removeItem(CLE_MINUTEUR);
+        }
+    }
+    catch { /* the timer then lives in memory only */ }
+}
+
+
+// TODO : the end of a session is only seen while the page is open, a phone asleep in a
+// pocket learns it at the next opening. Only a push notification would fix it
+
+// Mobile Chrome throws on new Notification() : the worker shows it there. Never throws
+// the "Pomodoro terminé" question must not depend on it
+// https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerRegistration/showNotification
+function prevenir(texte: string)
+{
+    // Chrome block vibrate before the 1st tap on the page, a reload ends there
+    try
+    {
+        if (navigator.userActivation?.hasBeenActive ?? true)
+        {
+            navigator.vibrate?.([200, 100, 200]);
+        }
+    }
+    catch { /* no vibration motor */ }
+    if (!("Notification" in window) || Notification.permission !== "granted")
+    {
+        return;
+    }
+    const options = { body: texte, icon: "./icone.svg" };
+    const direct = () =>
+    {
+        try
+        {
+            new Notification("Saga", options);
+        }
+        catch { /* the sound of silence, the screen says it anyway */ }
+    };
+    if ("serviceWorker" in navigator)
+    {
+        navigator.serviceWorker.getRegistration()
+            .then((r) => { return r ? r.showNotification("Saga", options) : direct(); })
+            .catch(direct);
     }
     else
     {
-        localStorage.removeItem(CLE_MINUTEUR);
-    }
-}
-
-function prevenir(texte: string)
-{
-    navigator.vibrate?.([200, 100, 200]);
-    if ("Notification" in window && Notification.permission === "granted")
-    {
-        new Notification("Saga", { body: texte, icon: "./icone.svg" });
+        direct();
     }
 }
 
@@ -55,7 +94,6 @@ function Pomodoro()
     const [m, setM] = useState<Minuteur | null>(lireMinuteur);
     const [maintenant, setMaintenant] = useState(Date.now());
     const [duree, setDuree] = useState(30);
-    const [aConfirmer, setAConfirmer] = useState(false);
     const n = duJour(etat, j, "pomodoro").length;
 
     useEffect(() =>
@@ -65,24 +103,30 @@ function Pomodoro()
     }, []);
 
     const reste = m ? m.debut + m.duree * 60000 - maintenant : 0;
+    // The state is saved first, the notification comes last
     useEffect(() =>
     {
-        if (!m || reste > 0)
+        if (!m || m.fini || reste > 0)
         {
             return;
         }
         if (m.phase === "travail")
         {
+            const attente = { ...m, fini: true };
+            ecrireMinuteur(attente);
+            setM(attente);
             prevenir("Pomodoro terminé. Pause : regarde au loin.");
-            setAConfirmer(true);
         }
         else
         {
+            ecrireMinuteur(null);
+            setM(null);
             prevenir("Fin de la pause.");
         }
-        ecrireMinuteur(null);
-        setM(null);
     }, [reste <= 0, m]);
+    const aConfirmer = Boolean(m?.fini);
+    // The session counts on the day it ended, even if answered after midnight
+    const jourFin = m ? versJour(new Date(m.debut + m.duree * 60000)) : j;
 
     const lancer = (phase: Minuteur["phase"], d: number) =>
     {
@@ -107,7 +151,7 @@ function Pomodoro()
                 {n} aujourd'hui. Points pleins jusqu'à {XP.pomodoroPleins}, réduits ensuite :
                 on récompense la concentration, pas les heures.
             </p>
-            {m ? (
+            {m && !aConfirmer ? (
                 <div class="minuteur">
                     <div class="minuteur-phase">{m.phase === "travail" ? "Concentration" : "Pause"}</div>
                     <div class="minuteur-temps">{String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}</div>
@@ -125,11 +169,10 @@ function Pomodoro()
                     <p>Pomodoro terminé. Tu es restée concentrée sur la tâche ?</p>
                     <div class="grille-choix">
                         <button type="button" class="principal" onClick={() => { noter({ type: "pomodoro",
-                            date: j }); setAConfirmer(false); lancer("pause", 5); }}>
+                            date: jourFin }); lancer("pause", 5); }}>
                             Oui, noter
                         </button>
-                        <button type="button" onClick={() => { setAConfirmer(false); lancer("pause",
-                            5); }}>Pas vraiment</button>
+                        <button type="button" onClick={() => { lancer("pause", 5); }}>Pas vraiment</button>
                     </div>
                 </div>
             ) : (  
