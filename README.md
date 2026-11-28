@@ -34,12 +34,14 @@ The icons come from `public/icone.svg` (favicon and "any" icons) and from `icone
 
 ## Data
 
-Everything is stored on the phone (localStorage). The sync, set in the Plus tab, pushes the state into a JSON file of a **private** GitHub repository and appends each weigh-in to the Snotra journal. The GitHub token stays on the device.
+Everything is stored on the phone (localStorage). The sync, set in the Plus tab, pushes the state to a **private** GitHub repository that several people may share : each profile has its own file `data/saga/<profile>.json` and its weigh-in journal `data/saga/<profile>.csv`, and a state is never merged with another profile's. The weight targets, the target date and the start of the sagas are profile settings, empty by default : nothing personal lives in this public repository. The GitHub token stays on the device.
 This repository only holds the code and can be public.
 
 ## Publishing on GitHub Pages
 
-The repository doesn't keep `package-lock.json` : the workflow installs dependencies from `package.json`, whose direct versions are pinned exactly (transitive dependencies can still move). Push this folder as the root of a public repository, then in Settings -> Pages pick "GitHub Actions". The workflow `.github/workflows/pages.yml` tests, builds and publishes at every push to `main`.
+The repository doesn't keep `package-lock.json`, only its fingerprint (`package-lock.sha256`). The lock itself is published as a release (`lock-<first 12 characters of the fingerprint>`) by `scripts/publier-lock.sh`. The workflow downloads it, checks the fingerprint, then runs `npm ci`. A lock other than the one tested never builds anything. After each change of dependencies : `npm install`, `scripts/publier-lock.sh`, then commit `package-lock.sha256`.
+
+Push this folder as the root of a public repository, then in Settings -> Pages pick "GitHub Actions". The workflow `.github/workflows/pages.yml` tests, builds and publishes at every push to `main`.
 
 ### Own domain
 
