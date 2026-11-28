@@ -501,6 +501,11 @@ function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
     const appel = vi.fn(async (adresse: string, init?: RequestInit) =>
     {
         const url = new URL(adresse);
+        // A request elsewhere, or on another branch than the configured one, fails the test there
+        if (url.host !== "api.github.com")
+        {
+            throw new Error(`hôte inattendu : ${url.host}`);
+        }
         const json = (corps: unknown, statut = 200) => { return new Response(JSON.stringify(corps),
             { status: statut }); };
         if (url.pathname === "/repos/compte/donnees")
@@ -511,6 +516,7 @@ function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
         if (init?.method === "PUT")
         {
             const corps = JSON.parse(String(init.body));
+            expect(corps.branch).toBe("main");
             // Like GitHub : a write on a stale or missing sha of an existing file is a conflict
             if (fichiers[chemin] && corps.sha !== fichiers[chemin].sha)
             {
@@ -522,6 +528,7 @@ function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
             fichiers[chemin] = { texte, sha: "neuf" };
             return json({});
         }
+        expect(url.searchParams.get("ref")).toBe("main");
         const f = fichiers[chemin];
         if (!f)
         {
@@ -1314,6 +1321,21 @@ describe("notebook csv, read and written", () =>
         const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
         expect(c.csv.split("\n").slice(0, 3)).toEqual([ENTETE, "2026-11-24,70.7,,,,,,,appli",
                                                        "2026-11-25,70.4,,,,,,,sure"]);
+    });
+});
+
+
+describe("where a token may be kept", () =>
+{
+    it("refuses a token on a github.io page, any other host keeps it", () =>
+    {
+        const s = { ...etatSynchro().sync! };
+        for (const h of ["pohurier.github.io", "github.io"])
+        {
+            expect(() => { return nouvelleDestination(etatVide("2026-11-20"), s, h); }).toThrow(/Jeton refusé/);
+        }
+        expect(nouvelleDestination(etatVide("2026-11-20"), s, "saga.pohu.dev").sync!.jeton).toBe(JETON);
+        expect(nouvelleDestination(etatVide("2026-11-20"), s, "evilgithub.io").sync!.jeton).toBe(JETON);
     });
 });
 

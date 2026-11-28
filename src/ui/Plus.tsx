@@ -184,14 +184,15 @@ function Synchro()
         // Validate before mutating because a rejected profile must leave settings as they were
         try
         {
-            nouvelleDestination(lireEtat(), reglage);
+            nouvelleDestination(lireEtat(), reglage, location.hostname);
         }
         catch (err)
         {
             toast((err as Error).message, 10000);
             return;
         }
-        muter((e) => { return nouvelleDestination(e, reglage); }, ["Réglages de synchro enregistrés"]);
+        muter((e) => { return nouvelleDestination(e, reglage, location.hostname); },
+              ["Réglages de synchro enregistrés"]);
         synchroniserMaintenant();
     };
     return (

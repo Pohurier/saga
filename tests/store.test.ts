@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { etatDepuis, etatVide } from "../src/core/etat";
 import { versJour } from "../src/core/dates";
 
@@ -37,15 +37,22 @@ async function magasin()
     return import("../src/ui/store");
 }
 
-const AUJ = new Date();
-const jour = versJour(AUJ);
+// Freeze the clock at noon on a fixed day because a run across midnight would give the
+// store and the test 2 different days
+const MIDI = new Date(2026, 10, 25, 12);
+const jour = versJour(MIDI);
 
 
 // WARN : the offline path (navigator.onLine, the "online" event) and the midnight redraw
 // aren't driven here, only the check of the built app goes through them
 describe("store", () =>
 {
-    afterEach(() => { vi.unstubAllGlobals(); });
+    beforeEach(() =>
+    {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(MIDI);
+    });
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
     it("sets an unreadable backup aside before writing anything", async () =>
     {
@@ -155,7 +162,8 @@ describe("store", () =>
 
     it("sends a merged backup at the next sync", async () =>
     {
-        vi.useFakeTimers();
+        // The pending sync never fires here : timers stopped too
+        vi.useFakeTimers({ now: MIDI });
         const e = { ...etatVide(jour), sync: { jeton: "jeton-de-test", depot: "compte/donnees", branche: "main",
                                               cheminEtat: "data/saga/alice.json", cheminCsv: "" } };
         stockage({ [CLE]: JSON.stringify(e) });
@@ -163,7 +171,38 @@ describe("store", () =>
         expect(s.synchroAEnvoyer()).toBe(false);
         s.remplacer(s.lireEtat(), "Sauvegarde fusionnée");
         expect(s.synchroAEnvoyer()).toBe(true);
-        vi.useRealTimers();
+    });
+
+    it("sets a damaged state aside without its token, parsable or not", async () =>
+    {
+        for (const casse of ['{"version": 1, "sync": {"jeton": "secret-31337", "depot": "a/b"}, "entrees": [{"id"',
+                             '{"version": 1, "sync": {"jeton": "secret-31337", "depot": "a/b"}}'])
+        {
+            const m = stockage({ [CLE]: casse });
+            await magasin();
+            const cote = [...m.keys()].find((k) => { return k.startsWith(`${CLE}-illisible-`); })!;
+            expect(m.get(cote)).not.toContain("secret-31337");
+            expect(m.get(cote)).toContain("a/b");
+        }
+    });
+
+    it("sets aside what another tab damaged, never a newer version's state", async () =>
+    {
+        const m = stockage({});
+        const a = await magasin();
+        a.noter({ type: "yeux", date: jour });
+        m.set(CLE, JSON.stringify({ version: 2, entrees: [] }));
+        a.surStockage(CLE);
+        expect([...m.keys()].some((k) => { return k.includes("-illisible-"); })).toBe(false);
+
+        const n = stockage({});
+        const b = await magasin();
+        b.noter({ type: "yeux", date: jour });
+        n.set(CLE, '{"version": 1, "sync": {"jeton": "secret-31337"}, "entrees": [');
+        b.surStockage(CLE);
+        const cote = [...n.keys()].find((k) => { return k.includes("-illisible-"); });
+        expect(cote).toBeDefined();
+        expect(n.get(cote!)).not.toContain("secret-31337");
     });
 
     it("unticks the step when its journal line is deleted", async () =>
