@@ -97,7 +97,7 @@ export interface PeriodeMode
 export interface PeseeRetiree { date: Jour; maj: number; horsCsv?: boolean }
 
 
-export interface Etape { id: string; titre: string; faite?: Jour }
+export interface Etape { id: string; titre: string; faite?: Jour; maj?: number }
 
 
 export interface Projet

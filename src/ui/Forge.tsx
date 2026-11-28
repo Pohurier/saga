@@ -139,6 +139,21 @@ function Pomodoro()
         setM(neuf);
     };
     const arreter = () => { ecrireMinuteur(null); setM(null); };
+    // Count the session once from the shared timer if another tab already answered
+    const repondre = (oui: boolean) =>
+    {
+        const partage = lireMinuteur();
+        if (!partage?.fini || partage.debut !== m?.debut)
+        {
+            setM(partage);
+            return;
+        }
+        if (oui)
+        {
+            noter({ type: "pomodoro", date: jourFin });
+        }
+        lancer("pause", 5);
+    };
     const mm = Math.max(0, Math.floor(reste / 60000));
     const ss = Math.max(0, Math.floor((reste % 60000) / 1000));
     const exercice = EXERCICES[n % EXERCICES.length];
@@ -168,11 +183,10 @@ function Pomodoro()
                 <div class="minuteur">
                     <p>Pomodoro terminé. Tu es restée concentrée sur la tâche ?</p>
                     <div class="grille-choix">
-                        <button type="button" class="principal" onClick={() => { noter({ type: "pomodoro",
-                            date: jourFin }); lancer("pause", 5); }}>
+                        <button type="button" class="principal" onClick={() => { repondre(true); }}>
                             Oui, noter
                         </button>
-                        <button type="button" onClick={() => { lancer("pause", 5); }}>Pas vraiment</button>
+                        <button type="button" onClick={() => { repondre(false); }}>Pas vraiment</button>
                     </div>
                 </div>
             ) : (  
@@ -190,7 +204,7 @@ function Pomodoro()
 // Update one step of a project while leaving the other steps as they are
 function majEtape(p: Projet, id: string, f: (e: Etape) => Etape): Projet 
 {
-    return { ...p, etapes: p.etapes.map((e) => { return e.id === id ? f(e) : e; }) };
+    return { ...p, etapes: p.etapes.map((e) => { return e.id === id ? { ...f(e), maj: Date.now() } : e; }) };
 }
 
 

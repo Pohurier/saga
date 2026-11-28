@@ -145,6 +145,9 @@ export function FormSport({ date, fini, activite: init, minutes: initMinutes }: 
     const [difficulte, setDifficulte] = useState<Difficulte>("moderee");
     const [libre, setLibre] = useState("");
     const xp = Math.round(minutes * XP.sportParMinute[difficulte]);
+    // A typed duration of 0, below zero or not a number would leave the previous one recorded
+    const nLibre = nombre(libre);
+    const libreOk = libre.trim() === "" || (nLibre !== undefined && nLibre >= 1 && nLibre <= 600);
     // A trek opens on long durations, any other session on short ones
     const long = (initMinutes ?? 0) >= 180;
     const durees = [15, 30, 45, 60, 90, 180, 240, 360].filter((m) => { return long ? m >= 60 : m <= 180; });
@@ -168,7 +171,7 @@ export function FormSport({ date, fini, activite: init, minutes: initMinutes }: 
                        {
                            setLibre(e.currentTarget.value);
                            const n = nombre(e.currentTarget.value);
-                           if (n)
+                           if (n !== undefined && n >= 1 && n <= 600)
                            {
                                setMinutes(Math.round(n));
                            }
@@ -176,7 +179,8 @@ export function FormSport({ date, fini, activite: init, minutes: initMinutes }: 
             </Champ>
             <h3>Difficulté</h3>
             <Choix valeur={difficulte} onChange={setDifficulte} options={optionsDifficulte} />
-            <button class="principal" onClick={() => { noter({ type: "sport", date, activite, minutes,
+            <button class="principal" disabled={!libreOk} onClick={() => { noter({ type: "sport", date, activite,
+                minutes,
                                                               difficulte }); fini(); }}>
                 Noter - ~{xp} XP
             </button>

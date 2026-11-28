@@ -282,7 +282,8 @@ export interface Serie { id: string; libelle: string; semaines: number; total: n
 // The running total of successful weeks never decreases
 export function series(etat: Etat, aujour: Jour): Serie[]
 {
-    const premier = lundi(etat.creeLe);
+    // A clock set back before the creation day still leaves the current week to show
+    const premier = etat.creeLe < aujour ? lundi(etat.creeLe) : lundi(aujour);
     const lundis: Jour[] = [];
     for (let l = premier; l <= lundi(aujour); l = ajouterJours(l, 7))
     {

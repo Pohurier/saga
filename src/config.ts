@@ -31,6 +31,10 @@ export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date"> 
     debutSagas: "date",
 };
 
+// A weight read back from a file outside this range is a typo or a damaged line
+export const POIDS_MIN = 20;
+export const POIDS_MAX = 400;
+
 export const BUDGET_DEFAUT = { plancher: 3, plafond: 6 };
 export const BUDGET_MIN_PLANCHER = 2;   // Relaxation is never removed (B10, D6)
 

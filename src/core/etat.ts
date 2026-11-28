@@ -1,6 +1,8 @@
 // State lifecycle : creation, reading a backup back, settings, modes of a day
 import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, Reglages } from "./types";
-import { BORNES_REGLAGES, BUDGET_DEFAUT, MODES, RECOMPENSES_DEFAUT, REGLAGES_DEFAUT } from "../config";
+import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, DIFFICULTES, MODES, POIDS_MAX, POIDS_MIN, RECOMPENSES_DEFAUT,
+         REGLAGES_DEFAUT, TACHES } from "../config";
+import { versDate, versJour } from "./dates";
 
 export function etatVide(creeLe: Jour): Etat
 {
@@ -33,7 +35,8 @@ function objet(x: unknown): x is Brut
 
 export function estJour(x: unknown): x is Jour
 {
-    return typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    // A 31st of February has the shape but no such day : the round trip through the calendar tells
+    return typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && versJour(versDate(x)) === x;
 }
 
 function fini(x: unknown, defaut = 0): number
@@ -70,12 +73,39 @@ function tableau<T>(x: unknown, lire: (y: Brut) => T | null): T[]
 
 const DOMAINES = new Set(["corps", "foyer", "esprit", "forge"]);
 
+// Check own keys only because "toString" sits on the prototye
+const DANS = (liste: object) => { return (v: unknown) => { return texte(v) && Object.hasOwn(liste, v); }; };
+const NOMBRE = (v: unknown) => { return typeof v === "number" && Number.isFinite(v) && v >= 0; };
+
+// The fields each kind of line needs to be shown and counted : a chore without its quoi would
+// crash the day screen, a treat without its cost turns the budget into NaN. Unknown kinds go
+const CHAMPS: Record<string, Record<string, (v: unknown) => boolean>> = {
+    pesee: {}, joker: {}, pomodoro: {}, ponctuel: {}, yeux: {},
+    sport: { activite: DANS(ACTIVITES), minutes: NOMBRE, difficulte: DANS(DIFFICULTES) },
+    tache: { quoi: DANS(TACHES), minutes: NOMBRE },
+    repas: { niveau: DANS({ oui: 1, plutot: 1, non: 1 }) },
+    plaisir: { plaisir: texte, cout: NOMBRE },
+    cafe: { sorte: DANS({ expresso: 1, cappuccino: 1 }) },
+    ecran: { quoi: DANS({ webnovel: 1, jeu: 1 }), minutes: NOMBRE },
+    dehors: { minutes: NOMBRE },
+    etape: { projet: texte, etape: texte },
+    projet_clos: { projet: texte },
+    defi: { saga: NOMBRE, defi: texte },
+    bonus: { cle: texte, raison: texte },
+};
+
+function champsDuType(x: Brut): boolean
+{
+    const attendus = CHAMPS[x.type as string];
+    return attendus !== undefined && Object.entries(attendus).every(([k, ok]) => { return ok(x[k]); });
+}
+
 
 // A journal line need an id, a type and a day. Its points, gold and minutes become finite
 // numbers : an xp of 1e400 reads as Infinity and would poison every total
 function entreeLue(x: Brut): Entree | null
 {
-    if (!texte(x.id) || !texte(x.type) || !estJour(x.date) || (x.type === "bonus" && !texte(x.cle)))
+    if (!texte(x.id) || !texte(x.type) || !estJour(x.date) || !champsDuType(x))
     {
         return null;
     }
@@ -148,7 +178,8 @@ export function etatDepuis(json: string, aujour: Jour): Etat
         pesees: tableau(lu.pesees, (p) =>
         {
             const poids = fini(p.poids);
-            return estJour(p.date) && poids > 0 ? { ...p, date: p.date, poids, fat: optionnel(p.fat),
+            return estJour(p.date) && poids >= POIDS_MIN && poids <= POIDS_MAX ? { ...p, date: p.date, poids,
+                fat: optionnel(p.fat),
                 eau: optionnel(p.eau), muscles: optionnel(p.muscles), os: optionnel(p.os), maj: fini(p.maj),
                 exportee: p.exportee === true } : null;
         }),
@@ -248,10 +279,12 @@ export function nouvelId(): string
 // The disruption covering a day, the most recently created one wins
 export function periodeDu(etat: Etat, j: Jour): PeriodeMode | undefined
 {
+    // Decided by edit time then id, never by array order : every device picks the same one
     let derniere: PeriodeMode | undefined;
+    const rang = (m: PeriodeMode) => { return String(m.maj ?? 0).padStart(15, "0") + m.id; };
     for (const m of etat.modes)
     {
-        if (m.debut <= j && j <= m.fin)
+        if (m.debut <= j && j <= m.fin && (!derniere || rang(m) > rang(derniere)))
         {
             derniere = m;
         }
