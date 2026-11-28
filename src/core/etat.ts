@@ -61,6 +61,13 @@ function optionnel(x: unknown): number | undefined
     return typeof x === "number" && Number.isFinite(x) ? x : undefined;
 }
 
+// A body composition share, the form keeps it within 0-100 and so does the reading
+function pourcent(x: unknown): number | undefined
+{
+    const v = optionnel(x);
+    return v !== undefined && v >= 0 && v <= 100 ? v : undefined;
+}
+
 
 function texte(x: unknown): x is string
 {
@@ -132,7 +139,8 @@ function entreeLue(x: Brut): Entree | null
     // The richest real line is worth 120 XP : beyond 1000 it's a damaged one
     // Gold follows the same cap : at best 1 cent per XP, 1000 cents on one line
     const e: Brut = { ...x, xp: Math.min(1000, Math.max(0, fini(x.xp))), or: Math.min(1000, Math.max(0, fini(x.or))),
-                      gainEcran: Math.max(0, fini(x.gainEcran)),
+                      // The richest line earns 20 screen minutes
+                      gainEcran: Math.min(60, Math.max(0, fini(x.gainEcran))),
                       heure: estHeure(x.heure) ? x.heure : "00:00",
                       domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine };
     for (const k of ["minutes", "cout"])
@@ -217,8 +225,8 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
         {
             const poids = fini(p.poids);
             return estJour(p.date) && poids >= POIDS_MIN && poids <= POIDS_MAX ? { date: p.date, poids,
-                fat: optionnel(p.fat),
-                eau: optionnel(p.eau), muscles: optionnel(p.muscles), os: optionnel(p.os), maj: fini(p.maj),
+                fat: pourcent(p.fat),
+                eau: pourcent(p.eau), muscles: pourcent(p.muscles), os: pourcent(p.os), maj: fini(p.maj),
                 ...(texte(p.exporteeVers) ? { exporteeVers: p.exporteeVers } : {}) } : null;
         }),
         peseesRetirees: tableau(lu.peseesRetirees, (r) =>

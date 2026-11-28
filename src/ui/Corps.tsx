@@ -74,8 +74,11 @@ export function Corps()
                     </p>
                 )}
                 {requis !== null && (
-                    <p class="aide">Rythme nécessaire : {fr1(-requis)} kg/sem pendant {Math.round(jours /
-                        7)} semaines.</p>
+                    // Format weight delta in words because a minus sign read as a loss when the target is higher
+                    <p class="aide">
+                        Rythme nécessaire : {requis <= 0 ? "perte" : "prise"} de {fr1(Math.abs(requis))} kg/sem pendant
+                        {" "}{Math.round(jours / 7)} semaines.
+                    </p>
                 )}
                 {proj !== null && parametres.dateCible && (
                     <p class="aide">Au rythme des 4 dernières semaines : environ {fr1(proj)} kg le {joli(parametres.dateCible)}.</p>

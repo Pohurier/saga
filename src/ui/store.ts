@@ -359,10 +359,9 @@ export function noter(b: Brouillon)
     {
         parts.push(`+${ecran} min d'écran`);
     }
-    // The rattrapage line already says +N XP, the sum above covers it
-    const autres = r.messages.filter((m) => { return !m.startsWith("+"); });
+    // The total first, then each bonus named : the comeback and the surprise both show, never counted twice
     muter((e) => { return { ...e, entrees: [...e.entrees, ...r.entrees] }; },
-          [parts.length ? parts.join(" - ") : "Noté", ...autres]);
+          [parts.length ? parts.join(" - ") : "Noté", ...r.messages]);
 }
 
 

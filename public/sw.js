@@ -6,7 +6,8 @@ const PREFIXE = "saga-";
 // Replaced at build by a fingerprint of the bundles and of this file (vite.config.ts)
 const VERSION = "__BUILD__";
 const CACHE = `${PREFIXE}${VERSION}-${self.registration.scope}`;
-const COQUILLE = ["./", "manifest.webmanifest", "icone.svg", "icone-192.png", "icone-512.png"];
+const COQUILLE = ["./", "manifest.webmanifest", "icone.svg", "icone-192.png", "icone-512.png", "icone-maskable-512.png",
+                  "apple-touch-icon.png"];
 
 
 // Hashed bundle files referenced by a build of index.html
@@ -98,7 +99,12 @@ const ATTENTE_RESEAU = 4000;
 async function pageReseau(e)
 {
     const resp = await fetch(e.request);
-    if (resp.ok)
+    // Only the app's own page becomes the offline page : a manifest or an icon opened in a tab
+    // under the scope must not be served in its place
+    const chemin = new URL(e.request.url).pathname;
+    const racine = new URL(self.registration.scope).pathname;
+    const page = chemin === racine || chemin === racine + "index.html";
+    if (resp.ok && page && (resp.headers.get("content-type") ?? "").includes("text/html"))
     {
         const html = await resp.clone().text();
         await adopter(html).catch((err) => { console.warn("Saga : nouvelle version pas encore en cache", err); });
