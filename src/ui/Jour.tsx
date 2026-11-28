@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import type { Ecran, Entree, Etat, TacheJour } from "../core/types";
 import { ACTIVITES, MODES, TACHES } from "../config";
 import { aNePasRater, budget, catalogue, ecrans } from "../core/bilan";
-import { modeDu, periodeDu } from "../core/etat";
+import { modeDu, periodeDu, reglages } from "../core/etat";
 import { duJour, minutesTache } from "../core/regles";
 import { CONSOMMATION } from "../core/reglement";
 import { joli } from "../core/dates";
@@ -80,6 +80,8 @@ export function Jour()
     const repas = duJour(etat, ceJour, "repas")[0];
     const pomodoros = duJour(etat, ceJour, "pomodoro").length;
     const ponctuel = duJour(etat, ceJour, "ponctuel").length > 0;
+    // Each profile sets its own hour, a fixed one in the code would be one person's
+    const arrivee = reglages(etat).heureArrivee?.replace(":", "h");
     let dehors = 0;
     let sport = 0;
     for (const sortie of duJour(etat, ceJour, "dehors"))
@@ -156,7 +158,7 @@ export function Jour()
                 <button type="button" class={`action ${ponctuel ? "fait" : ""}`}
                         onClick={() => ponctuel || noter({ type: "ponctuel", date: ceJour })}>
                     <strong>À l'heure</strong>
-                    <span>arrivée avant 8h25</span>
+                    <span>{arrivee ? `arrivée avant ${arrivee}` : "arrivée prévue"}</span>
                 </button>
                 <button type="button" class="action" onClick={() => noter({ type: "pomodoro", date: ceJour })}>
                     <strong>Pomodoro</strong>

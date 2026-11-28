@@ -4,7 +4,7 @@ import type { Entree, Etape, Etat, Projet } from "../core/types";
 import { aujour, muter, noter, useEtat } from "./store";
 import { duJour } from "../core/regles";
 import { accorde } from "../core/bilan";
-import { nouvelId } from "../core/etat";
+import { nouvelId, reglages } from "../core/etat";
 import { ajouterJours, joursDe, lundi, joli, versJour } from "../core/dates";
 import { XP } from "../config";
 import { BoutonIcone, Carte, Choix, LONGUEUR_TITRE, Pastilles } from "./composants";
@@ -334,6 +334,7 @@ function Ponctualite()
 {
     const etat = useEtat();
     const j = aujour();
+    const heure = reglages(etat).heureArrivee?.replace(":", "h");
     const debut = lundi(j);
     const jours = joursDe(debut, ajouterJours(debut, 4));
     const fait = (d: string) => { return duJour(etat, d, "ponctuel").length > 0; };
@@ -346,7 +347,7 @@ function Ponctualite()
         }
     }
     return (
-        <Carte titre="À l'heure (8h25)" rune="ᛊ">
+        <Carte titre={heure ? `À l'heure (${heure})` : "À l'heure"} rune="ᛊ">
             <div class="semaine">
                 {jours.map((d) => { return (
                     <div class={`jour-sem ${fait(d) ? "fait" : d < j ? "passe" : ""}`}>
