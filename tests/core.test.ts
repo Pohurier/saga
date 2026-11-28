@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat, Pesee } from "../src/core/types";
-import { etatDepuis, etatVide, modeDu, reglageValide } from "../src/core/etat";
+import { etatDepuis, etatVide, modeDu, reglages, reglageValide } from "../src/core/etat";
 import { fusionner } from "../src/core/fusion";
 import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
-import { budget, ecrans, niveau, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
+import { budget, ecrans, niveau, rang, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
-import { completerCsv, destination, lireCsv, nouvelleDestination, synchroniser, urlApi,
+import { cheminsDuProfil, completerCsv, destination, lireCsv, nouvelleDestination, profilValide, synchroniser, urlApi,
         urlDepot } from "../src/core/sync";
 import { ajouterJours, lundi } from "../src/core/dates";
-import { SUCCES } from "../src/core/succes";
+import { SUCCES, titreSucces } from "../src/core/succes";
 
 
 // A draw above 1/12 never triggers a surprise
@@ -434,6 +434,10 @@ describe("auto challenges", () =>
                                difficulte: "moderee" });
         e = regler(e, "2026-12-02").etat;
         expect(deType(e, "defi")).toHaveLength(0);
+        // A session inside the saga validates the tracked challenge, never the manual one beside it
+        e = noter(e, { type: "sport", date: "2026-12-01", activite: "natation", minutes: 40, difficulte: "moderee" });
+        e = regler(e, "2026-12-02").etat;
+        expect(deType(e, "defi").map((x) => { return x.type === "defi" ? x.defi : ""; })).toEqual(["d1"]);
     });
 
 
@@ -530,7 +534,8 @@ function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
     return { ecritures, appel };
 }
 
-const JETON = "ghp_JETON_DE_TEST_31337";
+// Fake token shape to keep secret scanners quiet
+const JETON = "jeton-de-test-31337";
 const ENTETE = "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
 
 function etatSynchro(): Etat
@@ -669,6 +674,29 @@ describe("settings bounds", () =>
         expect(reglageValide("ecranBase", 0)).toBe(true);
         expect(reglageValide("dateCible", "demain")).toBe(false);
         expect(reglageValide("dateCible", "2030-05-01")).toBe(true);
+        // Personal targets may stay empty, a rate never
+        expect(reglageValide("poidsCible", null)).toBe(true);
+        expect(reglageValide("xpParCentime", null)).toBe(false);
+        expect(reglageValide("accord", "m")).toBe(true);
+        expect(reglageValide("accord", "x")).toBe(false);
+    });
+
+    it("ships no personal target and starts the sagas on the install week", () =>
+    {
+        const e = etatVide("2026-11-26");
+        expect(reglages(e)).toMatchObject({ poidsCible: null, poidsCibleLong: null, dateCible: null });
+        expect(sagaDu(e, "2026-11-23")).toMatchObject({ numero: 1, debut: "2026-11-23", avant: false });
+        const plus = { ...e, reglages: { debutSagas: "2026-12-01" } };
+        expect(sagaDu(plus, "2026-11-27").avant).toBe(true);
+    });
+
+    it("titles the ranks and achievements in the profile's gender", () =>
+    {
+        const e = etatVide("2026-11-26");
+        expect(rang(e, 1)).toBe("Apprentie");
+        expect(rang({ ...e, reglages: { accord: "m" } }, 1)).toBe("Apprenti");
+        const s = SUCCES.find((x) => { return x.id === "foyer-20"; })!;
+        expect(titreSucces({ ...e, reglages: { accord: "m" } }, s)).toBe("Gardien du foyer");
     });
 });
 
@@ -886,7 +914,9 @@ describe("lines read back, caps across merges and overlapping modes", () =>
         {
             or += x.or;
         }
-        expect(or).toBeLessThanOrEqual(5);
+        // 2 + 1 + 2 cents reach the ceiling exactly, the comeback bonus on top gets none
+        expect(or).toBe(5);
+        expect(bonus(e, "rattrapage:")).toHaveLength(1);
         const r: Etat = { ...base, reglages: { plafondOrMois: 50 } };
         const a = noter(r, { type: "sport", date: "2026-11-21", activite: "salle", minutes: 100,
                             difficulte: "moderee" });
@@ -1028,7 +1058,7 @@ describe("imported settings, twice-held csv days and unticked steps", () =>
 
     it("never takes sync settings from an imported file", () =>
     {
-        const json = JSON.stringify({ version: 1, entrees: [], sync: { jeton: "ghp_ATTAQUANT", depot: "pirate/donnees",
+        const json = JSON.stringify({ version: 1, entrees: [], sync: { jeton: "jeton-attaquant", depot: "pirate/donnees",
             branche: "main", cheminEtat: "a.json", cheminCsv: "" } });
         expect(etatDepuis(json, "2026-11-30").sync).toBeUndefined();
         expect(etatDepuis(json, "2026-11-30", true).sync?.depot).toBe("pirate/donnees");
@@ -1105,5 +1135,93 @@ describe("days before the install, budget reviews read back and prototype keys",
         const e = etatDepuis(JSON.stringify({ version: 1, entrees: [{ id: "a", type: "toString", date: "2026-11-02" },
             { id: "b", type: "constructor", date: "2026-11-02" }] }), "2026-11-30");
         expect(e.entrees).toEqual([]);
+    });
+});
+
+
+describe("profiles sharing one private repository", () =>
+{
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("gives each profile its own state file and journal", () =>
+    {
+        expect(cheminsDuProfil("alice")).toEqual({ cheminEtat: "data/saga/alice.json",
+                                                   cheminCsv: "data/saga/alice.csv" });
+        expect(profilValide("alice")).toBe(true);
+        expect(profilValide("../bob")).toBe(false);
+        expect(profilValide("Alice")).toBe(false);
+    });
+
+    it("never pours a state with entries into another profile", () =>
+    {
+        const s = { ...etatSynchro().sync!, profil: "alice" };
+        const e = noter(nouvelleDestination(etatVide("2026-11-20"), s), { type: "yeux", date: "2026-11-21" });
+        expect(e.profil).toBe("alice");
+        expect(() => { return nouvelleDestination(e, { ...s, profil: "bob" }); }).toThrow(/déjà le profil alice/);
+        // A state still empty may still pick another profile
+        expect(nouvelleDestination(etatVide("2026-11-20"), { ...s, profil: "bob" }).profil).toBe("bob");
+    });
+
+    it("refuses to merge the remote state of another profile", async () =>
+    {
+        const autre = { ...etatVide("2026-11-20"), profil: "bob" };
+        const g = fauxGithub(true, { "data/saga/alice.json": { texte: JSON.stringify(autre), sha: "e1" } });
+        const s = { ...etatSynchro().sync!, profil: "alice", ...cheminsDuProfil("alice") };
+        await expect(synchroniser(nouvelleDestination(etatVide("2026-11-20"), s))).rejects.toThrow(/profil bob/);
+        expect(g.ecritures).toHaveLength(0);
+    });
+
+    it("keeps the profile through a reload and pushes it with the state", async () =>
+    {
+        const s = { ...etatSynchro().sync!, profil: "alice", ...cheminsDuProfil("alice") };
+        const e = nouvelleDestination(etatVide("2026-11-20"), s);
+        expect(etatDepuis(JSON.stringify(e), "2026-11-30").profil).toBe("alice");
+        const g = fauxGithub(true, {});
+        await synchroniser(e);
+        const pousse = JSON.parse(g.ecritures.find((x) => { return x.chemin === "data/saga/alice.json"; })!.texte);
+        expect(pousse.profil).toBe("alice");
+    });
+});
+
+
+describe("csv columns, line ends and weight milestones", () =>
+{
+    it("keeps the columns added by hand and the quoted cells of a corrected line", () =>
+    {
+        const csv = `${ENTETE},note\n2026-11-24,99.0,,,,,98.5,98.0,sure,"lundi, après le sport"\n`;
+        const r = completerCsv(csv, [{ date: "2026-11-24", poids: 98, maj: 2 }]);
+        expect(r.csv.split("\n")[1]).toBe('2026-11-24,98.0,,,,,98.5,98.0,sure,"lundi, après le sport"');
+    });
+
+    it("finds the source column after a quoted decimal comma", () =>
+    {
+        // French spreadsheet decimal "98,5" - naive comma splitting would shift the source column
+        const csv = `${ENTETE}\n2026-11-25,70.4,,,,,"98,0",,appli\n2026-11-26,98.1,,,,,"97,5",,sure\n`;
+        const r = completerCsv(csv, [], ["2026-11-25", "2026-11-26"]);
+        expect(r.retirees).toEqual(["2026-11-25"]);
+        expect(r.csv).toContain('2026-11-26,98.1,,,,,"97,5",,sure');
+    });
+
+    it("keeps the line ends of a csv saved by a spreadsheet", () =>
+    {
+        const csv = `${ENTETE}\r\n2026-11-24,70.7,,,,,,,sure\r\n`;
+        const r = completerCsv(csv, [{ date: "2026-11-25", poids: 70.4, maj: 1 }]);
+        expect(r.csv).toBe(`${ENTETE}\r\n2026-11-24,70.7,,,,,,,sure\r\n2026-11-25,70.4,,,,,,,appli\r\n`);
+    });
+
+    it("reads the local sync settings field by field", () =>
+    {
+        const json = JSON.stringify({ version: 1, entrees: [], sync: { jeton: "j", depot: "a/b", branche: 7,
+            cheminEtat: ["x"], auto: "oui", profil: "../x", derniere: "hier" } });
+        expect(etatDepuis(json, "2026-11-30", true).sync).toEqual({ jeton: "j", depot: "a/b", branche: "main",
+                                                                     cheminEtat: "", cheminCsv: "" });
+    });
+
+    it("celebrates every 5 kg crossed from any starting weight", () =>
+    {
+        let e = etatVide("2026-11-01");
+        e = { ...e, pesees: pesees("2026-11-01", 30, 88.6, -0.2) };
+        const paliers = bonus(regler(e, "2026-11-30").etat, "palier:");
+        expect(paliers).toEqual(["palier:85"]);
     });
 });

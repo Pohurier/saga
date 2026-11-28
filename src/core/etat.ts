@@ -1,6 +1,7 @@
 // State lifecycle : creation, reading a backup back, settings, modes of a day
 import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, Reglages } from "./types";
 import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, BUDGET_MAX, DIFFICULTES, MODES, POIDS_MAX, POIDS_MIN,
+        REGLAGES_VIDABLES,
         RECOMPENSES_DEFAUT,
          REGLAGES_DEFAUT, TACHES } from "../config";
 import { versDate, versJour } from "./dates";
@@ -139,18 +140,25 @@ function entreeLue(x: Brut): Entree | null
 
 export function reglageValide<K extends keyof Reglages>(k: K, v: unknown): v is Reglages[K]
 {
-    const b = BORNES_REGLAGES[k];
-    if (b === undefined)
+    if (!Object.hasOwn(BORNES_REGLAGES, k))
     {
         return false;
+    }
+    const b = BORNES_REGLAGES[k];
+    if (v === null)
+    {
+        return REGLAGES_VIDABLES.has(k);
     }
     if (b === "date")
     {
         return estJour(v);
     }
+    if (b === "accord")
+    {
+        return v === "f" || v === "m";
+    }
     return typeof v === "number" && Number.isFinite(v) && v >= b[0] && v <= b[1];
 }
-
 
 function reglagesLus(x: unknown): Partial<Reglages>
 {
@@ -159,7 +167,7 @@ function reglagesLus(x: unknown): Partial<Reglages>
     {
         for (const k of Object.keys(BORNES_REGLAGES) as (keyof Reglages)[])
         {
-            if (reglageValide(k, x[k]))
+            if (k in x && reglageValide(k, x[k]))
             {
                 (r as Brut)[k] = x[k];
             }
@@ -271,6 +279,7 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
         supprimes: (Array.isArray(lu.supprimes) ? lu.supprimes : []).filter(texte),  
         reglages: reglagesLus(lu.reglages),
         reglagesMaj: optionnel(lu.reglagesMaj),
+        ...(texte(lu.profil) && /^[a-z0-9][a-z0-9-]{0,39}$/.test(lu.profil) ? { profil: lu.profil } : {}),
         plaisirs: tableau(lu.plaisirs, (p) =>
         {
             return texte(p.id) && texte(p.libelle) ? { id: p.id, libelle: p.libelle,
@@ -281,7 +290,17 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
     // repository in an imported file that would redirect weigh-ins there
     if (stockageLocal && objet(lu.sync) && texte(lu.sync.jeton) && texte(lu.sync.depot))
     {
-        relu.sync = lu.sync as unknown as Etat["sync"];
+        // Field by field : a damaged entry gives a sync that fails cleanly, never an odd shape
+        const s = lu.sync;
+        relu.sync = {
+            jeton: s.jeton as string, depot: s.depot as string,
+            branche: texte(s.branche) && s.branche ? s.branche : "main",
+            cheminEtat: texte(s.cheminEtat) ? s.cheminEtat : "",
+            cheminCsv: texte(s.cheminCsv) ? s.cheminCsv : "",
+            ...(optionnel(s.derniere) !== undefined ? { derniere: optionnel(s.derniere) } : {}),
+            ...(typeof s.auto === "boolean" ? { auto: s.auto } : {}),
+            ...(texte(s.profil) && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s.profil) ? { profil: s.profil } : {}),
+        };
     }
     return relu;
 }

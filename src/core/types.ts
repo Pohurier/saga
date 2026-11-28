@@ -149,6 +149,7 @@ export interface SyncGithub
     cheminCsv: string;      // Snotra journal, empty to disable the export
     derniere?: number;
     auto?: boolean;         // sync by itself after changes, on by default
+    profil?: string;        // Whose state this is, several people share one private repository
 }
 
 export interface Plaisir { id: string; libelle: string; cout: number }
@@ -173,6 +174,7 @@ export interface Etat
     reglages: Partial<Reglages>;
     reglagesMaj?: number;     // Epoch ms of the last settings change, the newest set wins
     plaisirs?: Plaisir[];     // Treats added by the user on top of the catalogue
+    profil?: string;          // The person this state belongs to, set once by the sync settings
     sync?: SyncGithub;
 }
 
@@ -186,8 +188,9 @@ export interface Reglages
     xpParCentime: number; // XP per gold cent
     plafondOrMois: number; // Gold cents per month at most
     dehorsObjectif: number; // minutes outside per day
-    poidsCible: number;
-    poidsCibleLong: number;
-    dateCible: Jour;
-    debutSagas: Jour;
+    poidsCible: number | null; // Weight aimed at by dateCible, empty until the profile sets it
+    poidsCibleLong: number | null;
+    dateCible: Jour | null;
+    debutSagas: Jour | null; // Empty : the Monday of the week the app was installed
+    accord: "f" | "m"; // Grammatical gender of ranks, achievements and a few sentences
 }

@@ -1,7 +1,7 @@
 // Read-only views computed from the state - levels, treat budget, screen time
 // weekly streaks and current saga without mutating anything
 import type { Domaine, Etat, Jour, Plaisir, TacheJour } from "./types";
-import { CIBLES_SEMAINE, PLAISIRS, RANGS, SAGA_SEMAINES, XP } from "../config";
+import { CIBLES_SEMAINE, PLAISIRS, RANGS, SAGA_SEMAINES, XP, type Accorde } from "../config";
 import { ajouterJours, ecartJours, joursDe, lundi, mois } from "./dates";
 import { jourNormal, reglages } from "./etat";
 import { minutesTache } from "./regles";
@@ -69,9 +69,16 @@ export function niveau(xp: number): { niveau: number; dans: number; pour: number
     return { niveau: n, dans: x - seuilNiveau(n), pour: seuilNiveau(n + 1) - seuilNiveau(n) };
 }  
 
-export function rang(n: number): string
+// The word in the profile's grammatical gender
+export function accorde(etat: Etat, mot: Accorde): string
 {
-    return [...RANGS].reverse().find((r) => { return n >= r.niveau; })!.titre;
+    return mot[reglages(etat).accord];
+}
+
+
+export function rang(etat: Etat, n: number): string
+{
+    return accorde(etat, [...RANGS].reverse().find((r) => { return n >= r.niveau; })!.titre);
 }
 
 // Gold
@@ -344,23 +351,30 @@ export function aNePasRater(etat: Etat, j: Jour): string[]
 
 // Sagas
 
-export interface InfoSaga { numero: number; debut: Jour; fin: Jour; jour: number; duree: number }  
+// avant : the 1st saga hasn't begun yet, there's no day 1 to show
+export interface InfoSaga { numero: number; debut: Jour; fin: Jour; jour: number; duree: number; avant: boolean }
+
+// The sagas start on the set day, or else on the Monday of the week the app was installed
+export function debutSagas(etat: Etat): Jour
+{
+    return reglages(etat).debutSagas ?? lundi(etat.creeLe);
+}
 
 export function sagaDu(etat: Etat, j: Jour): InfoSaga
 {
-    const depart = reglages(etat).debutSagas;
+    const depart = debutSagas(etat);
     const duree = SAGA_SEMAINES * 7;
     const ecart = ecartJours(depart, j);
     const numero = Math.max(1, Math.floor(ecart / duree) + 1);
     const debut = ajouterJours(depart, (numero - 1) * duree);
     return { numero, debut, fin: ajouterJours(debut, duree - 1),
-             jour: Math.max(1, ecartJours(debut, j) + 1), duree };
+             jour: Math.max(1, ecartJours(debut, j) + 1), duree, avant: j < depart };
 }
 
 
 export function bornesSaga(etat: Etat, numero: number): { debut: Jour; fin: Jour }
 {
     const duree = SAGA_SEMAINES * 7;
-    const debut = ajouterJours(reglages(etat).debutSagas, (numero - 1) * duree);
+    const debut = ajouterJours(debutSagas(etat), (numero - 1) * duree);
     return { debut, fin: ajouterJours(debut, duree - 1) };
 }
