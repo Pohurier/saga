@@ -1316,6 +1316,22 @@ describe("notebook csv, read and written", () =>
         expect(c.csv).toBe(csv);
     });
 
+    it("leaves a line with an unpaired quote as written, the app's line before it, once", () =>
+    {
+        const casse = '2026-11-25,"70,7,,,,,98.5,98.0,sure';
+        const pesee = [{ date: "2026-11-25", poids: 98, maj: 2 }];
+        const c = completerCsv(`${ENTETE}\n${casse}\n`, pesee);
+        expect(c.csv.split("\n").slice(1, 3)).toEqual(["2026-11-25,98.0,,,,,,,appli", casse]);
+        expect(c.douteuses).toEqual(["2026-11-25"]);
+        expect(completerCsv(c.csv, pesee).csv).toBe(c.csv);
+        const retiree = completerCsv(c.csv, [], ["2026-11-25"]).csv;
+        expect(retiree).toContain(casse);
+        expect(retiree).not.toContain("appli");
+        // A sound line of the same day further down already carries the value
+        const apres = completerCsv(`${ENTETE}\n${casse}\n2026-11-25,98.2,,,,,,,sure\n`, pesee).csv;
+        expect(apres.split("\n").filter((l) => { return l.startsWith("2026-11-25"); })).toHaveLength(2);
+    });
+
     it("takes a first line holding a day for a weigh-in, not for a header", () =>
     {
         const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
@@ -1337,6 +1353,18 @@ describe("where a token may be kept", () =>
         expect(nouvelleDestination(etatVide("2026-11-20"), s, "saga.pohu.dev").sync!.jeton).toBe(JETON);
         expect(nouvelleDestination(etatVide("2026-11-20"), s, "evilgithub.io").sync!.jeton).toBe(JETON);
     });
+
+    it("refuses sync settings with an empty repository, branch or state file", () =>
+    {
+        const s = { ...etatSynchro().sync! };
+        for (const [cle, motif] of [["depot", /Dépôt requis/], ["branche", /Branche requis/],
+                                    ["cheminEtat", /Fichier d'état requis/]] as const)
+        {
+            expect(() => { return nouvelleDestination(etatVide("2026-11-20"), { ...s, [cle]: " " }); }).toThrow(motif);
+        }
+    })
+        {
+        }
 });
 
 
