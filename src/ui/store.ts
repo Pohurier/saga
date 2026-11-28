@@ -6,7 +6,7 @@ import { etatDepuis, etatVide, nouvelId, SauvegardeFuture } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { synchroniser } from "../core/sync";
 import { aujourdhui, lundi } from "../core/dates";
-import { enregistrer, finaliser, rebaremer, type Brouillon } from "../core/regles";
+import { enregistrer, finaliser, rebaremer, retirerRattrapage, type Brouillon } from "../core/regles";
 import { regler } from "../core/reglement";
 import { XP } from "../config";
 
@@ -448,15 +448,17 @@ export function supprimer(id: string)
             suite = { ...suite, entrees: suite.entrees.filter((x) => { return !clotures.includes(x.id); }),
                       supprimes: [...suite.supprimes, ...clotures] };
         }
-        return rebaremer(suite, ligne.date);
+        return retirerRattrapage(rebaremer(suite, ligne.date, ligne), ligne);
     }, ["Supprimé"]);
 }
 
 
 export function sauverPesee(p: Omit<Pesee, "maj" | "exporteeVers">)
 {
-    // The journal line, not the record, says whether the day was already counted
-    const notee = etat.entrees.some((x) => { return x.type === "pesee" && x.date === p.date; });
+    // The journal line, not the record, says whether the day was already counted : read after what
+    // the other tabs wrote, like noter
+    rafraichir();
+    const notee =etat.entrees.some((x) => { return x.type === "pesee" && x.date === p.date; });
     muter((e) =>
     {
         const pesees = [...e.pesees.filter((x) => { return x.date !== p.date; }), { ...p, maj: Date.now() }];

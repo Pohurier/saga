@@ -250,18 +250,35 @@ describe("streaks", () =>
         expect(s.total).toBe(2);
     });
 
-    it("lists a habit kept last week, missed yesterday and not yet done today", () =>
+    it("lists a habit kept the day before yesterday and missed yesterday, the case the bonus pays", () =>
     {
         let e = etatVide("2026-11-10");
-        e = noter(e, { type: "pesee", date: "2026-11-20" });
-        e = noter(e, { type: "tache", date: "2026-11-21", quoi: "menage", minutes: 15 });
+        e = noter(e, { type: "tache", date: "2026-11-23", quoi: "menage", minutes: 15 });
+        e = noter(e, { type: "tache", date: "2026-11-21", quoi: "admin", minutes: 15 });
         // Yesterday 24th : nothing. Today 25th : the weigh-in only
         e = noter(e, { type: "pesee", date: "2026-11-25" });
         const rater = aNePasRater(e, "2026-11-25");
         expect(rater).toContain("Ménage");
         expect(rater).not.toContain("Pesée");
-        // Administratif was never practised, a habit not started isn't a lapse
+        // Kept 4 days ago : already missed twice, no bonus left to promise
         expect(rater).not.toContain("Administratif");
+        // What the banner promises, the comeback pays and only that
+        const menage = noter(e, { type: "tache", date: "2026-11-25", quoi: "menage", minutes: 15 });
+        const admin = noter(e, { type: "tache", date: "2026-11-25", quoi: "admin", minutes: 15 });
+        expect(bonus(menage, "rattrapage:")).toEqual(["rattrapage:tache:menage:2026-11-25"]);
+        expect(bonus(admin, "rattrapage:")).toEqual([]);
+    });
+
+    it("never takes a meal out of the plan for the habit kept", () =>
+    {
+        let e = etatVide("2026-11-10");
+        e = noter(e, { type: "repas", date: "2026-11-23", niveau: "oui" });
+        e = noter(e, { type: "repas", date: "2026-11-24", niveau: "non" });
+        expect(aNePasRater(e, "2026-11-25")).toContain("Repas dans le cadre");
+        expect(bonus(noter(e, { type: "repas", date: "2026-11-25", niveau: "oui" }), "rattrapage:"))
+            .toEqual(["rattrapage:repas:2026-11-25"]);
+        const horsCadre = noter(etatVide("2026-11-10"), { type: "repas", date: "2026-11-23", niveau: "non" });
+        expect(bonus(noter(horsCadre, { type: "repas", date: "2026-11-25", niveau: "non" }), "rattrapage:")).toEqual([]);
     });
 
     it("validates a task day only from its 10 minute threshold", () =>
@@ -337,6 +354,18 @@ describe("settlement", () =>
         const r = propositionRevision(e, "2027-01-11")!;
         expect(r.plafond).toBe(7);
         expect(r.plancher).toBe(3);
+    });
+
+    it("lowers the ceiling on a stall only when it can, and says so", () =>
+    {
+        const stable = { ...etatVide("2026-11-30"), pesees: pesees("2026-11-30", 42, 90, 0) };
+        for (const [plancher, plafond, attendu] of [[3, 6, 5], [3, 4, 4], [5, 5, 5]])
+        {
+            const e = { ...stable, budget: { plancher, plafond, revisions: [] } };
+            const r = propositionRevision(e, "2027-01-11")!;
+            expect([r.plancher, r.plafond]).toEqual([plancher, attendu]);
+            expect(r.raison.includes("baisse")).toBe(attendu < plafond);
+        }
     });
 });
 
@@ -793,15 +822,44 @@ describe("scoring again after a deletion", () =>
         let e = etatVide(j);
         e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 10, heure: "08:00" });
         e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 20, heure: "09:00" });
-        const premiere = e.entrees[0].id;
-        e = rebaremer({ ...e, entrees: e.entrees.filter((x) => { return x.id !== premiere; }) }, j);
+        const premiere = e.entrees[0];
+        e = rebaremer({ ...e, entrees: e.entrees.filter((x) => { return x.id !== premiere.id; }) }, j, premiere);
         e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 10, heure: "10:00" });
         let xp = 0;
+        let ecran = 0;
         for (const x of e.entrees)
         {
             xp += x.xp;
+            ecran += x.gainEcran;
         }
         expect(xp).toBe(25);
+        expect(ecran).toBe(10);
+    });
+
+    it("pays a capped session back once the session that filled the cap is deleted", () =>
+    {
+        const j = "2026-11-25";
+        let e = noter(etatVide(j), { type: "sport", date: j, activite: "salle", minutes: 240, difficulte: "intense",
+                                     heure: "08:00" });
+        e = noter(e, { type: "sport", date: j, activite: "salle", minutes: 60, difficulte: "intense", heure: "18:00" });
+        expect(champ(e.entrees, "xp")).toEqual([120, 0]);
+        const erreur = e.entrees[0];
+        const sans = { ...e, entrees: e.entrees.filter((x) => { return x.id !== erreur.id; }) };
+        expect(champ(rebaremer(sans, j, erreur).entrees, "xp")).toEqual([90]);
+        // Verify merging without the deleted line doesn't raise points
+        expect(champ(rebaremer(sans, j).entrees, "xp")).toEqual([0]);
+    });
+
+    it("hands out what the deleted line freed once, however loose the scale is now", () =>
+    {
+        const j = "2026-11-25";
+        const seance = (id: string, heure: string, xp: number): Entree =>
+        {
+            return { id, type: "sport", activite: "salle", minutes: 60, difficulte: "intense", date: j, heure, xp,
+                     or: 0, gainEcran: 0, domaine: "corps" };
+        };
+        const e = { ...etatVide(j), entrees: [seance("b", "09:00", 0), seance("c", "10:00", 0)] };
+        expect(champ(rebaremer(e, j, seance("a", "08:00", 10)).entrees, "xp")).toEqual([10, 0]);
     });
 
     it("returns the same state when no point moves", () =>
@@ -1337,6 +1395,20 @@ describe("notebook csv, read and written", () =>
         const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
         expect(c.csv.split("\n").slice(0, 3)).toEqual([ENTETE, "2026-11-24,70.7,,,,,,,appli",
                                                        "2026-11-25,70.4,,,,,,,sure"]);
+    });
+});
+
+
+describe("a period read back field by field", () =>
+{
+    it("drops what isn't a period and keeps only the fields it knows", () =>
+    {
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: [
+            { id: "n", type: "yeux", date: "2026-11-02", note: { a: 1 } }], modes: [
+            { id: "a", mode: "voyage", debut: "2026-11-02", fin: "2026-11-05", libelle: { a: 1 }, maj: "abc", x: 1 },
+            { id: "b", mode: "voyage", debut: "2026-11-05", fin: "2026-11-02" }] }), "2026-11-30");
+        expect(e.modes).toEqual([{ id: "a", mode: "voyage", debut: "2026-11-02", fin: "2026-11-05", planifie: false }]);
+        expect("note" in e.entrees[0]).toBe(false);
     });
 });
 

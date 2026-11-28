@@ -150,6 +150,10 @@ function entreeLue(x: Brut): Entree | null
             e[k] = Math.max(0, fini(x[k]));
         }
     }
+    if ("note" in e && !texte(e.note))
+    {
+        delete e.note;
+    }
     return e as unknown as Entree;
 }
 
@@ -241,9 +245,13 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
         }),
         modes: tableau(lu.modes, (m) =>
         {
-            const ok = texte(m.id) && estJour(m.debut) && estJour(m.fin) && texte(m.mode) && Object.hasOwn(MODES,
-                m.mode);
-            return ok ? { ...m, planifie: m.planifie === true } as unknown as PeriodeMode : null;
+            // Field by field : a label that isn't text would reach the screen, an end before the start
+            // is an empty period
+            const ok = texte(m.id) && estJour(m.debut) && estJour(m.fin) && m.fin >= m.debut && texte(m.mode)
+                && Object.hasOwn(MODES, m.mode);
+            return ok ? { id: m.id, mode: m.mode as Mode, debut: m.debut, fin: m.fin, planifie: m.planifie === true,
+                          ...(texte(m.libelle) ? { libelle: m.libelle } : {}),
+                          ...(optionnel(m.maj) !== undefined ? { maj: optionnel(m.maj) } : {}) } as PeriodeMode : null;
         }),
         projets: tableau(lu.projets, (p) =>
         {
