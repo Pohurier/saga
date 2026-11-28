@@ -20,7 +20,7 @@ function versionDuWorker(): Plugin
         },
         generateBundle(_, bundle)
         {
-            const worker = readFileSync(resolve(__dirname, "public/sw.js"), "utf8");
+            const worker = readFileSync(resolve(import.meta.dirname, "public/sw.js"), "utf8");
             empreinte = createHash("sha256").update(Object.keys(bundle).sort().join("|")).update(worker)
                 .digest("hex").slice(0, 12);
         },
@@ -37,9 +37,25 @@ function versionDuWorker(): Plugin
     };
 }
 
+// Published page talks only to GitHub (build only, npm run dev injects styles inline)
+const CSP = "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self'; img-src 'self' data:";
+
+function politique(): Plugin
+{
+    return {
+        name: "saga-csp",
+        apply: "build",
+        transformIndexHtml()
+        {
+            return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: CSP },
+                      injectTo: "head-prepend" }];
+        },
+    };
+}
+
 // Relative base so the build works from any sub-path (GitHub/GitLab Pages, VPS)
 export default defineConfig({
     base: "./",
-    plugins: [preact(), versionDuWorker()],
+    plugins: [preact(), versionDuWorker(), politique()],
     test: { environment: "node" },
 });
