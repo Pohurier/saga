@@ -1273,3 +1273,16 @@ describe("days, hours and handwritten csv lines", () =>
         expect(completerCsv(corrige, [], ["2026-11-24"]).retirees).toEqual([]);
     });
 });
+
+
+describe("body shares and screen minutes read back", () =>
+{
+    it("bounds the body shares and the screen minutes read back", () =>
+    {
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: [
+            { id: "a", type: "yeux", date: "2026-11-02", gainEcran: 1e9 }],
+            pesees: [{ date: "2026-11-02", poids: 80, fat: 250, eau: 55, maj: 1 }] }), "2026-11-30");
+        expect(e.entrees[0].gainEcran).toBe(60);
+        expect([e.pesees[0].fat, e.pesees[0].eau]).toEqual([undefined, 55]);
+    });
+});
