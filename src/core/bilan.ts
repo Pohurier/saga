@@ -54,7 +54,9 @@ export function seuilNiveau(n: number): number
 export function niveau(xp: number): { niveau: number; dans: number; pour: number }
 {
     // Closed form of 50 n (n - 1) <= xp, then nudged for rounding to avoid a loop on huge XP values
-    const x = Number.isFinite(xp) ? Math.max(0, xp) : 0;
+    // Capped where doubles still count units because at 1.1e34 a level minus one is the same number
+    // and the nudge below would never end. 1e9 XP is millions of years of play
+    const x = Number.isFinite(xp) ? Math.min(1e9, Math.max(0, xp)) : 0;
     let n = Math.max(1, Math.floor((1 + Math.sqrt(1 + x / 12.5)) / 2));
     while (n > 1 && x < seuilNiveau(n))
     {
@@ -247,8 +249,9 @@ export function semaineCible(etat: Etat, debut: Jour, cible: { id: string; jours
     let faits = 0;
     for (const j of jours)
     {
-        // A weigh-in during a trip neither raises the target nor fills it
-        if (jourNormal(etat, j))
+        // A weigh-in during a trip neither raises the target nor fills it, and a day before the
+        // app was installed expects nothing
+        if (j >= etat.creeLe && jourNormal(etat, j))
         {
             normaux++;
             if (compteJour(etat, j, cible.id))

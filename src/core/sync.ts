@@ -251,7 +251,8 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     let resume = "";
     if (s.cheminCsv)
     {
-        const aExporter = etat.pesees.filter((p) => { return !p.exportee; });
+        const ici = destination(s);
+        const aExporter = etat.pesees.filter((p) => { return p.exporteeVers !== ici; });
         const vivantes = new Set(etat.pesees.map((p) => { return p.date; }));
         // XXX : tombstones of deleted weigh-ins are never pruned. One per deletion, that's
         // small, but a rule for when a device can forget them is still open
@@ -280,7 +281,7 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
             const faites = new Set(aExporter.map((p) => { return p.date; }));
             const sorties = new Set(aRetirer.map((x) => { return x.date; }));
             etat = { ...etat,
-                     pesees: etat.pesees.map((p) => { return faites.has(p.date) ? { ...p, exportee: true } : p; }),
+                     pesees: etat.pesees.map((p) => { return faites.has(p.date) ? { ...p, exporteeVers: ici } : p; }),
                      peseesRetirees: (etat.peseesRetirees ?? []).map((x) =>
                      {
                          return sorties.has(x.date) ? { ...x, horsCsv: true } : x;
@@ -301,22 +302,24 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
 }
 
 
-// New sync settings. A different repository, branch or csv receives the whole history : the
-// exported flags described the old one. Stamped as edited, or a merge would bring back the
-// Remote "exported" at equal maj
-export function nouvelleDestination(etat: Etat, s: SyncGithub): Etat
+// Where a weigh-in was exported : another repository, branch or file is another journal
+export function destination(s: SyncGithub): string
 {
-    const avant = etat.sync;
-    const ailleurs = avant?.depot !== s.depot || avant?.cheminCsv !== s.cheminCsv || avant?.branche !== s.branche;
-    const maj = Date.now();
-    const pesees = ailleurs ? etat.pesees.map((p) => { return { ...p, exportee: false, maj }; }) : etat.pesees;
-    return { ...etat, pesees, sync: { ...s, derniere: avant?.derniere } };
+    return `${s.depot}#${s.branche}#${s.cheminCsv}`;
 }
 
 
-// Read the Snotra journal back into weigh-ins, used once to seed the trend with
-// the notebook history. They're marked exported since they come from the csv
-export function lireCsv(csv: string): Pesee[]
+// New sync settings. The weigh-ins stay as they are : each one names the journal it went to
+// a new destination receives the whole history without any of them looking edited
+export function nouvelleDestination(etat: Etat, s: SyncGithub): Etat
+{
+    return { ...etat, sync: { ...s, derniere: etat.sync?.derniere } };
+}
+
+
+// Read the Snotra journal back into weigh-ins, used once to seed the trend with the
+// notebook history. depuis names the journal they were read from, they're already in it
+export function lireCsv(csv: string, depuis?: string): Pesee[]
 {
     const n = (s: string) => { return s === "" ? undefined : Number(s); };
     // One weigh-in per day, the last line of the notebook wins : 3 lines of the same day
@@ -330,7 +333,7 @@ export function lireCsv(csv: string): Pesee[]
             continue;
         }
         const p = { date: c[0], poids: Number(c[1]), fat: n(c[2]), eau: n(c[3]), muscles: n(c[4]), os: n(c[5]),
-                    maj: 0, exportee: true };
+                    maj: 0, ...(depuis ? { exporteeVers: depuis } : {}) } as Pesee;
         if (Number.isFinite(p.poids) && p.poids >= POIDS_MIN && p.poids <= POIDS_MAX)
         {
             parJour.set(p.date, p);

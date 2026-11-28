@@ -6,7 +6,8 @@ import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
-import { completerCsv, lireCsv, nouvelleDestination, synchroniser, urlApi, urlDepot } from "../src/core/sync";
+import { completerCsv, destination, lireCsv, nouvelleDestination, synchroniser, urlApi,
+        urlDepot } from "../src/core/sync";
 import { ajouterJours, lundi } from "../src/core/dates";
 import { SUCCES } from "../src/core/succes";
 
@@ -506,6 +507,11 @@ function fauxGithub(prive: boolean, fichiers: Record<string, FauxFichier>)
         if (init?.method === "PUT")
         {
             const corps = JSON.parse(String(init.body));
+            // Like GitHub : a write on a stale or missing sha of an existing file is a conflict
+            if (fichiers[chemin] && corps.sha !== fichiers[chemin].sha)
+            {
+                return json({ message: "sha mismatch" }, 409);
+            }
             const octets = Uint8Array.from(atob(corps.content), (c) => { return c.charCodeAt(0); });
             const texte = new TextDecoder().decode(octets);
             ecritures.push({ chemin, texte });
@@ -636,8 +642,15 @@ describe("reading a damaged state", () =>
 
     it("computes a level without looping on a huge total", () =>
     {
-        expect(niveau(1e300).niveau).toBeGreaterThan(1e140);
+        // Regression test for 1.1e34 hanging the rounding nudge loop at float precision limits
+        for (const enorme of [1.1e34, 1e300, 9.7e20, 3.3e17])
+        {
+            expect(niveau(enorme).niveau).toBeGreaterThan(1);
+        }
         expect(niveau(Number.POSITIVE_INFINITY).niveau).toBe(1);
+        const xp = etatDepuis(JSON.stringify({ version: 1, entrees: [{ id: "a", type: "yeux", date: "2026-11-02",
+            xp: 1.1e34 }] }), "2026-11-30").entrees[0].xp;
+        expect(xp).toBeLessThanOrEqual(1000);
         for (let xp = 0; xp < 3000; xp += 7)
         {
             const n = niveau(xp).niveau;
@@ -910,13 +923,36 @@ describe("csv destinations, frozen gold and comeback quests", () =>
     const base = etatVide("2026-11-20");
     afterEach(() => { vi.unstubAllGlobals(); });
 
-    it("sends the whole history to a new csv even when the remote copy says exported", () =>
+    it("sends the remote history to a new csv, read from the remote state", async () =>
     {
-        const p = { date: "2026-11-24", poids: 98, maj: 5, exportee: true };
-        const avant = { ...etatSynchro(), pesees: [p] };
-        const apres = nouvelleDestination(avant, { ...avant.sync!, cheminCsv: "data/autre.csv" });
-        expect(fusionner(apres, { ...base, pesees: [p] }).pesees[0].exportee).toBeFalsy();
-        expect(nouvelleDestination(avant, { ...avant.sync! }).pesees[0].exportee).toBe(true);
+        // The remote state holds a weigh-in already sent to the old journal
+        const vieux = { ...etatSynchro().sync!, cheminCsv: "data/vieux.csv" };
+        const distant = { ...base, pesees: [{ date: "2026-11-24", poids: 98, maj: 5,
+                                             exporteeVers: destination(vieux) }] };
+        const g = fauxGithub(true, { "data/saga_etat.json": { texte: JSON.stringify(distant), sha: "e1" } });
+        const neuf = nouvelleDestination(etatVide("2026-11-20"), { ...vieux, cheminCsv: "data/nouveau.csv" });
+        await synchroniser(neuf);
+        const csv = g.ecritures.find((x) => { return x.chemin === "data/nouveau.csv"; });
+        expect(csv?.texte).toContain("2026-11-24,98.0");
+    });
+
+    it("never makes an old value look edited when only the destination changes", () =>
+    {
+        const ici = { ...etatSynchro(), pesees: [{ date: "2026-11-24", poids: 98, maj: 5 }] };
+        const ailleurs = { ...base, pesees: [{ date: "2026-11-24", poids: 97, maj: 7 }] };
+        const change = nouvelleDestination(ici, { ...ici.sync!, cheminCsv: "data/autre.csv" });
+        expect(fusionner(change, ailleurs).pesees[0].poids).toBe(97);
+    });
+
+    it("sends again a weigh-in whose 2 copies disagree, so the csv ends on the merged value", () =>
+    {
+        const d = destination(etatSynchro().sync!);
+        const a = { ...base, pesees: [{ date: "2026-11-24", poids: 98, maj: 5 }] };
+        const b = { ...base, pesees: [{ date: "2026-11-24", poids: 97, maj: 7, exporteeVers: d }] };
+        expect(fusionner(a, b).pesees[0]).toMatchObject({ poids: 97 });
+        expect(fusionner(a, b).pesees[0].exporteeVers).toBeUndefined();
+        const memes = { ...base, pesees: [{ date: "2026-11-24", poids: 97, maj: 5 }] };
+        expect(fusionner(memes, b).pesees[0].exporteeVers).toBe(d);
     });
 
     it("refuses a csv path equal to the state file", async () =>
@@ -1036,5 +1072,38 @@ describe("imported settings, twice-held csv days and unticked steps", () =>
         expect(e.entrees[0].xp).toBe(0);
         e = { ...e, reglages: { dehorsObjectif: 30 } };
         expect(rebaremer(e, j).entrees[0].xp).toBe(0);
+    });
+});
+
+
+describe("days before the install, budget reviews read back and prototype keys", () =>
+{
+    it("expects nothing from the days before the app was installed", () =>
+    {
+        // Installed on Friday the 27th, weighed Friday, Saturday and Sunday
+        let e = etatVide("2026-11-27");
+        for (const d of ["2026-11-27", "2026-11-28", "2026-11-29"])
+        {
+            e = noter(e, { type: "pesee", date: d });
+        }
+        expect(semaineCible(e, "2026-11-23", { id: "pesee", jours: 5 },
+                            "2026-11-30")).toMatchObject({ etat: "reussie" });
+    });
+
+    it("keeps a budget review within what a reload reads back", () =>
+    {
+        let e = etatVide("2026-10-01");
+        e = { ...e, reglages: { debutSagas: "2026-10-01" }, budget: { plancher: 20, plafond: 20, revisions: [] },
+              pesees: pesees("2026-10-01", 42, 100, -0.25) };
+        const r = propositionRevision(e, "2026-11-12")!;
+        expect(r.plancher).toBeLessThanOrEqual(20);
+        expect(r.plafond).toBeLessThanOrEqual(20);
+    });
+
+    it("drops a line whose kind only exists on the prototype", () =>
+    {
+        const e = etatDepuis(JSON.stringify({ version: 1, entrees: [{ id: "a", type: "toString", date: "2026-11-02" },
+            { id: "b", type: "constructor", date: "2026-11-02" }] }), "2026-11-30");
+        expect(e.entrees).toEqual([]);
     });
 });
