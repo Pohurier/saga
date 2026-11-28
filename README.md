@@ -2,7 +2,7 @@
 
 Habits turned into a game for a lasting healthy routine : weigh-ins, sport, meals, household chores, pomodoro work sessions, screens, eyes. A mobile web app, installable on the home screen and usable offline.
 
-The specification and its grounds (a research corpus) live in the Snotra repository : `docs/CAHIER_DES_CHARGES.md` and `docs/recherche/`.
+The specification and its grounds (a research corpus) live in the Snotra repository, which is private and so not visible from here : `docs/CAHIER_DES_CHARGES.md` and `docs/recherche/`.
 
 ## Developing
 
@@ -42,6 +42,8 @@ This repository only holds the code and can be public.
 The repository doesn't keep `package-lock.json`, only its fingerprint (`package-lock.sha256`). The lock itself is published as a release (`lock-<first 12 characters of the fingerprint>`) by `scripts/publier-lock.sh`. The workflow downloads it, checks the fingerprint, then runs `npm ci`. A lock other than the one tested never builds anything. After each change of dependencies : `npm install`, `scripts/publier-lock.sh`, then commit `package-lock.sha256`.
 
 Push this folder as the root of a public repository, then in Settings -> Pages pick "GitHub Actions". The workflow `.github/workflows/pages.yml` tests, builds and publishes at every push to `main`.
+
+On the 1st push, the lock release doesn't exist yet and the workflow fails : run `scripts/publier-lock.sh`, commit `package-lock.sha256` if it changed, then run the workflow again (`gh workflow run pages.yml --repo Pohurier/saga`).
 
 ### Own domain
 

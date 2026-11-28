@@ -85,12 +85,36 @@ function prevenir(texte: string)
 }
 
 
-// Run every second by the shell : a finished phase is saved first, the notification comes
-// last, and the stored state says it was handled so no other tick announces it twice
+function echu(m: Minuteur | null, maintenant: number): m is Minuteur
+{
+    return m !== null && !m.fini && m.debut + m.duree * 60000 <= maintenant;
+}
+
+
+// Run every second by the shell. Acquire a web lock to prevent 2 tabs ticking in
+// the same second from announcing the end twice, then re-read the timer under it
 export function verifierMinuteur(maintenant = Date.now())
 {
+    if (!echu(lireMinuteur(), maintenant))
+    {
+        return;
+    }
+    const verrous = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    if (!verrous)
+    {
+        conclure(maintenant);
+        return;
+    }
+    verrous.request(CLE_MINUTEUR, { ifAvailable: true }, (v) => { if (v) conclure(maintenant); })
+        .catch(() => { conclure(maintenant); });
+}
+
+
+// Save the finished phase before notifying to prevent later ticks from firing twice
+function conclure(maintenant: number)
+{
     const m = lireMinuteur();
-    if (!m || m.fini || m.debut + m.duree * 60000 > maintenant)
+    if (!echu(m, maintenant))
     {
         return;
     }

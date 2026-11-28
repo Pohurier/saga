@@ -254,10 +254,10 @@ function Cagnotte()
             </div>
             <p class="aide">Vire réellement cette somme sur un compte dédié à chaque fin de mois : c'est ce qui donne de la valeur à la cagnotte.</p>
             {dispo < 0 && (
-                // 2 devices each took a reward the pot paid once : said, never hidden
+                // Show negative gold openly if 2 devices spent the same balance before merging
                 <p class="bandeau">
-                    Deux récompenses prises sur deux appareils dépassent la cagnotte de {euros(-dispo)}. Les prochains
-                    gains la rembourseront d'abord.
+                    Les récompenses prises dépassent la cagnotte de {euros(-dispo)}. Les prochains gains la
+                    rembourseront d'abord.
                 </p>
             )}
             <ul class="boutique">

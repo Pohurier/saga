@@ -527,7 +527,7 @@ input[type=checkbox]
 {
     color: var(--alerte);
 }
-.zone-stable, .zone-inconnue
+.zone-stable, .zone-inconnue, .zone-vive
 {
     color: var(--texte-2);
 }

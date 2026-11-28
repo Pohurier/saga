@@ -95,10 +95,12 @@ async function adopterSeul(html)
 // A weak signal (one bar in the metro) waits this long before the stored page is shown
 const ATTENTE_RESEAU = 4000;
 
-// The page fetched, and a newer build adopted for the next opening
+// The page fetched, and a newer build adopted for the next opening. Revalidated : the host keeps
+// a page 10 minutes in the HTTP cache. Rebuilt from the url : a request in navigate mode may
+// refuse new options
 async function pageReseau(e)
 {
-    const resp = await fetch(e.request);
+    const resp = await fetch(new Request(e.request.url, { cache: "no-cache", credentials: "same-origin" }));
     // Only the app's own page becomes the offline page : a manifest or an icon opened in a tab
     // under the scope must not be served in its place
     const chemin = new URL(e.request.url).pathname;
@@ -106,8 +108,12 @@ async function pageReseau(e)
     const page = chemin === racine || chemin === racine + "index.html";
     if (resp.ok && page && (resp.headers.get("content-type") ?? "").includes("text/html"))
     {
-        const html = await resp.clone().text();
-        await adopter(html).catch((err) => { console.warn("Saga : nouvelle version pas encore en cache", err); });
+        // Serve the page right away and cache its bundles in the background while
+        // page() keeps the event open for waitUntil
+        e.waitUntil(resp.clone().text().then(adopter).catch((err) =>
+        {
+            console.warn("Saga : nouvelle version pas encore en cache", err);
+        }));
     }
     return resp;
 }

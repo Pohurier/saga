@@ -18,7 +18,14 @@ etiquette="lock-${empreinte:0:12}"
 # Skip upload if this lock fingerprint already has a release
 if gh release view "$etiquette" --repo "$depot" > /dev/null 2>&1
 then
-    echo "publier-lock : $etiquette existe déjà sur $depot"
+    # A release whose upload was cut leaves the workflow nothing to download
+    if gh release view "$etiquette" --repo "$depot" --json assets --jq '.assets[].name' | grep -qx package-lock.json
+    then
+        echo "publier-lock : $etiquette existe déjà sur $depot"
+    else
+        gh release upload "$etiquette" package-lock.json --repo "$depot"
+        echo "publier-lock : package-lock.json ajouté à $etiquette, qui ne le contenait pas"
+    fi
 else
     gh release create "$etiquette" package-lock.json --repo "$depot" --target main \
         --title "Dépendances $etiquette" \
