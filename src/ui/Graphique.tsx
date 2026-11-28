@@ -1,5 +1,5 @@
 // Weight chart : daily weigh-ins as faint dots, the 7 day mean as the line that
-// matters, the June target as a dashed reference. Touch or hover shows values
+// matters, the profile's target as a dashed reference. Touch or hover shows values
 import { useState } from "preact/hooks";
 import type { Pesee } from "../core/types";
 import { ajouterJours, ecartJours, joli } from "../core/dates";

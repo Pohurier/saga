@@ -5,7 +5,7 @@ import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useE
 import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
-import { cheminsDuProfil, destination, lireCsv, lireCsvDistant, nouvelleDestination } from "../core/sync";
+import { cheminsDuProfil, destination, lireCsv, lireCsvDistant, nouvelleDestination, profilValide } from "../core/sync";
 import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
@@ -176,7 +176,13 @@ function Synchro()
     // The time of the last sync stays with the device, the form never holds it
     const enregistrer = () =>
     {
-        const reglage = { ...v, profil: v.profil || undefined };
+        // Validate manually here because inputs sit outside a form and HTML required/pattern don't block
+        if (!profilValide(v.profil ?? ""))
+        {
+            toast("Profil requis : lettres minuscules, chiffres et tirets, 40 au plus.", 10000);
+            return;
+        }
+        const reglage = { ...v };
         // Validate before mutating because a rejected profile must leave settings as they were
         try
         {
@@ -290,7 +296,7 @@ function Sauvegarde()
     ); 
 }
 
-const CHAMPS: { k: keyof Reglages; l: string; type?: "date" }[] = [
+const CHAMPS: { k: keyof Reglages; l: string; type?: "date" | "time" }[] = [
     { k: "poidsCible", l: "Poids cible (kg)" },
     { k: "dateCible", l: "Date de la cible", type: "date" },
     { k: "poidsCibleLong", l: "Cible long terme (kg)" },
@@ -301,6 +307,7 @@ const CHAMPS: { k: keyof Reglages; l: string; type?: "date" }[] = [
     { k: "xpParCentime", l: "XP pour 1 centime" },
     { k: "plafondOrMois", l: "Plafond cagnotte / mois (centimes)" },
     { k: "debutSagas", l: "Début des sagas", type: "date" },
+    { k: "heureArrivee", l: "Heure d'arrivée visée", type: "time" },
 ];
 
 function options(valeurs: number[]): { v: number; l: string }[]
@@ -319,7 +326,7 @@ function Parametres()
             <div class="grille-2">
                 {CHAMPS.map((c) => { return (
                     <Champ label={c.l}>
-                        <input {...(c.type ? { type: "date" as const } : { type: "text" as const,
+                        <input {...(c.type ? { type: c.type } : { type: "text" as const,
                             inputMode: "decimal" as const })}
                                value={String(r[c.k] ?? "")}
                                onChange={(e) =>
@@ -327,13 +334,13 @@ function Parametres()
                                    const brut = e.currentTarget.value.trim();
                                    // An emptied personal field goes back to "not set"
                                    const vide = brut === "" && REGLAGES_VIDABLES.has(c.k);
-                                   const val = vide ? null : c.type === "date" ? brut : nombre(brut);
+                                   const val = vide ? null : c.type ? brut : nombre(brut);
                                    // A value out of its range leaves the setting as it was
                                    if (!reglageValide(c.k, val))
                                    {
                                        const b = BORNES_REGLAGES[c.k];
                                        toast(Array.isArray(b) ? `${c.l} : entre ${b[0]} et ${b[1]}, réglage inchangé`
-                                                              : `${c.l} : date invalide`);
+                                                              : `${c.l} : valeur invalide`);
                                        e.currentTarget.value = String(r[c.k] ?? "");
                                        return;
                                    }
