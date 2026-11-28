@@ -1,6 +1,6 @@
 // Small building blocks shared by every screen
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 
 
 interface PropsCarte
@@ -61,7 +61,8 @@ interface PropsFeuille
 // Bottom sheet, the phone-friendly modal
 export function Feuille({ titre, ouverte, fermer, children }: PropsFeuille)
 {
-    useEffect(() =>
+    // Bind Escape in useLayoutEffect before paint to avoid a 1-frame window where Escape is ignored
+    useLayoutEffect(() =>
     {
         if (!ouverte)
         {
