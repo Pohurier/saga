@@ -8,75 +8,7 @@ import { ajouterJours, joursDe, lundi, joli, versJour } from "../core/dates";
 import { XP } from "../config";
 import { BoutonIcone, Carte, Choix, LONGUEUR_TITRE, Pastilles } from "./composants";
 
-// fini : the work phase is over and waits for its answer, which survives a tab change
-interface Minuteur { phase: "travail" | "pause"; debut: number; duree: number; fini?: boolean }
-const CLE_MINUTEUR = "saga-minuteur";
-
-
-function lireMinuteur(): Minuteur | null
-{
-    try { return JSON.parse(localStorage.getItem(CLE_MINUTEUR) ?? "null"); } catch { return null; }
-}
-
-
-function ecrireMinuteur(m: Minuteur | null)
-{
-    try
-    {
-        if (m)
-        {
-            localStorage.setItem(CLE_MINUTEUR, JSON.stringify(m));
-        }
-        else
-        {
-            localStorage.removeItem(CLE_MINUTEUR);
-        }
-    }
-    catch { /* the timer then lives in memory only */ }
-}
-
-
-// TODO : the end of a session is only seen while the page is open, a phone asleep in a
-// pocket learns it at the next opening. Only a push notification would fix it
-
-// Mobile Chrome throws on new Notification() : the worker shows it there. Never throws
-// the "Pomodoro terminé" question must not depend on it
-// https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerRegistration/showNotification
-function prevenir(texte: string)
-{
-    // Chrome block vibrate before the 1st tap on the page, a reload ends there
-    try
-    {
-        if (navigator.userActivation?.hasBeenActive ?? true)
-        {
-            navigator.vibrate?.([200, 100, 200]);
-        }
-    }
-    catch { /* no vibration motor */ }
-    if (!("Notification" in window) || Notification.permission !== "granted")
-    {
-        return;
-    }
-    const options = { body: texte, icon: "./icone.svg" };
-    const direct = () =>
-    {
-        try
-        {
-            new Notification("Saga", options);
-        }
-        catch { /* the sound of silence, the screen says it anyway */ }
-    };
-    if ("serviceWorker" in navigator)
-    {
-        navigator.serviceWorker.getRegistration()
-            .then((r) => { return r ? r.showNotification("Saga", options) : direct(); })
-            .catch(direct);
-    }
-    else
-    {
-        direct();
-    }
-}
+import { ecrireMinuteur, lireMinuteur, verifierMinuteur, type Minuteur } from "./minuteur";
 
 const EXERCICES = [
     "Regarde un point à plus de 6 m pendant 20 secondes, par la fenêtre si possible.",
@@ -96,34 +28,19 @@ function Pomodoro()
     const [duree, setDuree] = useState(30);
     const n = duJour(etat, j, "pomodoro").length;
 
+    // Read phase state from the shared timer because the shell may have ended it while this tab was hidden
     useEffect(() =>
     {
-        const t = setInterval(() => { setMaintenant(Date.now()); }, 1000);
+        const t = setInterval(() =>
+        {
+            verifierMinuteur();
+            setM(lireMinuteur());
+            setMaintenant(Date.now());
+        }, 1000);
         return () => { clearInterval(t); };
     }, []);
 
     const reste = m ? m.debut + m.duree * 60000 - maintenant : 0;
-    // The state is saved first, the notification comes last
-    useEffect(() =>
-    {
-        if (!m || m.fini || reste > 0)
-        {
-            return;
-        }
-        if (m.phase === "travail")
-        {
-            const attente = { ...m, fini: true };
-            ecrireMinuteur(attente);
-            setM(attente);
-            prevenir("Pomodoro terminé. Pause : regarde au loin.");
-        }
-        else
-        {
-            ecrireMinuteur(null);
-            setM(null);
-            prevenir("Fin de la pause.");
-        }
-    }, [reste <= 0, m]);
     const aConfirmer = Boolean(m?.fini);
     // The session counts on the day it ended, even if answered after midnight
     const jourFin = m ? versJour(new Date(m.debut + m.duree * 60000)) : j;
@@ -236,6 +153,8 @@ function Retouche({ texte, sauver, annuler }: { texte: string; sauver: (t: strin
     );
 }
 
+// XXX : a project can be closed or renamed ("Projet renommé"), never deleted. A typo in a new project stays in
+// the list for good : a delete with its tombstone, or is closing enough ?
 function Projets()
 {
     const etat = useEtat();

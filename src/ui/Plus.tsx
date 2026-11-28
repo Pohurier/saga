@@ -2,10 +2,10 @@
 import { useState } from "preact/hooks";
 import type { Etat, Mode, PeriodeMode, Pesee, Reglages } from "../core/types";
 import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
-import { etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
+import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
 import { fusionner } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
-import { lireCsv, lireCsvDistant } from "../core/sync";
+import { lireCsv, lireCsvDistant, nouvelleDestination } from "../core/sync";
 import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
@@ -105,7 +105,8 @@ function Modes()
                 <input value={libelle} placeholder="Noël chez la belle-famille" maxLength={LONGUEUR_TITRE}
                        onInput={(e) => setLibelle(e.currentTarget.value)} />
             </Champ>
-            <button type="button" class="principal" disabled={fin < debut} onClick={declarer}>
+            <button type="button" class="principal" disabled={!estJour(debut) || !estJour(fin) ||
+                                                              fin < debut} onClick={declarer}>
                 {debut > j ? "Planifier" : "Activer"}
             </button>
             {avenir.length > 0 && (
@@ -165,13 +166,7 @@ function Synchro()
     // The time of the last sync stays with the device, the form never holds it
     const enregistrer = () =>
     {
-        // A new destination receives the whole history : the exported flags described the old one
-        muter((e) =>
-        {
-            const ailleurs = e.sync?.depot !== v.depot || e.sync?.cheminCsv !== v.cheminCsv;
-            const pesees = ailleurs ? e.pesees.map((p) => { return { ...p, exportee: false }; }) : e.pesees;
-            return { ...e, pesees, sync: { ...v, derniere: e.sync?.derniere } };
-        },
+        muter((e) => { return nouvelleDestination(e, v); },
               ["Réglages de synchro enregistrés"]);
         synchroniserMaintenant();
     };

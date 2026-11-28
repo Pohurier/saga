@@ -2,7 +2,7 @@
 // JSON file of a private repository, new weigh-ins are appended to the Snotra
 // daily journal so the R analysis picks them up without retyping
 import type { Etat, Pesee, SyncGithub } from "./types";
-import { etatDepuis } from "./etat";
+import { estJour, etatDepuis } from "./etat";
 import { fusionner } from "./fusion";
 import { POIDS_MAX, POIDS_MIN } from "../config";
 
@@ -233,6 +233,12 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     {
         throw new Error("Synchronisation non configurée");
     }
+    // The csv write would land on the state file, then the state write fails on its stale sha
+    if (s.cheminCsv && s.cheminCsv.replace(/^\/+/, "") === s.cheminEtat.replace(/^\/+/, ""))
+    {
+        throw new Error("Le journal Snotra et le fichier d'état sont le même fichier : "
+                      + "donne-leur deux chemins différents.");
+    }
     await verifierPrive(s);
     const distantFichier = await lire(s, s.cheminEtat);
     let etat = local;
@@ -293,27 +299,42 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
 }
 
 
+// New sync settings. A different repository, branch or csv receives the whole history : the
+// exported flags described the old one. Stamped as edited, or a merge would bring back the
+// Remote "exported" at equal maj
+export function nouvelleDestination(etat: Etat, s: SyncGithub): Etat
+{
+    const avant = etat.sync;
+    const ailleurs = avant?.depot !== s.depot || avant?.cheminCsv !== s.cheminCsv || avant?.branche !== s.branche;
+    const maj = Date.now();
+    const pesees = ailleurs ? etat.pesees.map((p) => { return { ...p, exportee: false, maj }; }) : etat.pesees;
+    return { ...etat, pesees, sync: { ...s, derniere: avant?.derniere } };
+}
+
+
 // Read the Snotra journal back into weigh-ins, used once to seed the trend with
 // the notebook history. They're marked exported since they come from the csv
 export function lireCsv(csv: string): Pesee[]
 {
     const n = (s: string) => { return s === "" ? undefined : Number(s); };
-    const pesees: Pesee[] = [];
+    // One weigh-in per day, the last line of the notebook wins : 3 lines of the same day
+    // would weight that day 3 times in the 7 day mean
+    const parJour = new Map<string, Pesee>();
     for (const l of lignesDe(csv))
     {
-        if (!/^\d{4}-\d{2}-\d{2},/.test(l))
+        const c = l.split(",");
+        if (!estJour(c[0]))
         {
             continue;
         }
-        const c = l.split(",");
         const p = { date: c[0], poids: Number(c[1]), fat: n(c[2]), eau: n(c[3]), muscles: n(c[4]), os: n(c[5]),
                     maj: 0, exportee: true };
         if (Number.isFinite(p.poids) && p.poids >= POIDS_MIN && p.poids <= POIDS_MAX)
         {
-            pesees.push(p);
+            parJour.set(p.date, p);
         }
     }
-    return pesees;
+    return [...parJour.values()].sort((a, b) => { return a.date.localeCompare(b.date); });
 }
 
 

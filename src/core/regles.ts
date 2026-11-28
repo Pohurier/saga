@@ -143,8 +143,13 @@ function cleHabitude(e: Entree | Brouillon): string | null
 }
 
 
+// A task counts from its 10 minute threshold, like the streaks and the reminders
 function aDejaFait(etat: Etat, j: Jour, cle: string): boolean
 {
+    if (cle.startsWith("tache:"))
+    {
+        return minutesTache(etat, j, cle.slice(6) as TacheJour) >= XP.tacheSeuilMin;
+    }
     return etat.entrees.some((e) => { return e.date === j && cleHabitude(e) === cle; });
 }
 
@@ -154,7 +159,9 @@ function rattrapage(etat: Etat, b: Brouillon): Brouillon | null
 {
     const cle = cleHabitude(b);
     let bonus: Brouillon | null = null;
-    if (cle && !aDejaFait(etat, b.date, cle))
+    // Today is kept by this very entry : for a task, only when it reaches the threshold
+    const atteint = b.type !== "tache" || minutesTache(etat, b.date, b.quoi) + b.minutes >= XP.tacheSeuilMin;
+    if (cle && atteint && !aDejaFait(etat, b.date, cle))
     {
         const hier = ajouterJours(b.date, -1);
         // Missed yesterday on a normal day, after keeping it the day before
@@ -225,7 +232,7 @@ export function enregistrer(etat: Etat, b: Brouillon, hasard: () => number = Mat
 }
 
 
-// Lines whose points depend on what came before them the same day
+// Lines whose points depend of what came before them the same day
 const RELATIFS: ReadonlySet<string> = new Set(["pesee", "sport", "tache", "pomodoro", "ponctuel", "yeux", "dehors"]);
 
 
@@ -241,7 +248,8 @@ export function rebaremer(etat: Etat, j: Jour): Etat
     for (const e of ordre)
     {
         const calc = bareme(cours, e as unknown as Brouillon);
-        const or = orPour(cours, j, calc.xp);
+        // Gold stays frozen while the XP doesn't move : today's rate never rewrites a past gain
+        const or = calc.xp === e.xp ? e.or : orPour(cours, j, calc.xp);
         const pareil = calc.xp === e.xp && calc.gainEcran === e.gainEcran && or === e.or;
         const neuve = pareil ? e : { ...e, xp: calc.xp, gainEcran: calc.gainEcran, or };
         if (!pareil)

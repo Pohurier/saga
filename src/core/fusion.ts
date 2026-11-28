@@ -1,9 +1,15 @@
 // Merge of 2 copies of the state, from 2 devices or 2 tabs of the same one
-import type { Entree, Etat, Jour, Pesee, PeseeRetiree, Projet, Revision, Saga } from "./types";
+import type { Entree, Etat, Jour, Pesee, PeseeRetiree, Projet, Quete, Revision, Saga } from "./types";
 import { rebaremer, replafonnerOr } from "./regles";
+import { PREFIXE_QUETE } from "./reglement";
+import { mois } from "./dates";
+
+// An achievement is never taken back, no tombstone applies to it
+const AUCUN_MORT: ReadonlySet<string> = new Set(); 
+
 
 // Union by id, deletions travel as tombstones, keyd records keep the preferred copy
-function unionId<T extends { id: string }>(a: T[], b: T[], morts: Set<string>,
+function unionId<T extends { id: string }>(a: T[], b: T[], morts: ReadonlySet<string>,
     prefere: (x: T, y: T) => T = (x) => { return x; }): T[]
 {
     const m = new Map<string, T>();
@@ -242,7 +248,20 @@ export function fusionner(local: Etat, distant: Etat): Etat
     }
     const budget = { ...plusNeuf(local.budget, distant.budget), revisions };
     const reglagesDistants = (distant.reglagesMaj ?? 0) > (local.reglagesMaj ?? 0);
+    // One comebck quest per starting day : each device opened its own with its own id
+    const parDebut = new Map<Jour, Quete>();   
+    for (const q of unionId(local.quetes, distant.quetes, morts))
+    {
+        const deja = parDebut.get(q.debut);  
+        if (!deja || q.id < deja.id)
+        {
+            parDebut.set(q.debut, q);
+        }
+    }
+    const quetes = [...parDebut.values()];
+    const gardees = new Set(quetes.map((q) => { return PREFIXE_QUETE + q.id; }));
     const entrees = dedoublonner(unionId(local.entrees, distant.entrees, morts))
+        .filter((e) => { return e.type !== "bonus" || !e.cle.startsWith(PREFIXE_QUETE) || gardees.has(e.cle); })
         .sort((x, y) => { return (x.date + x.heure).localeCompare(y.date + y.heure); });
     let fusion: Etat = {
         ...distant,
@@ -261,30 +280,30 @@ export function fusionner(local: Etat, distant: Etat): Etat
         budget,
         reglages: reglagesDistants ? distant.reglages : local.reglages,
         reglagesMaj: reglagesDistants ? distant.reglagesMaj : local.reglagesMaj,
-        succes: unionId(local.succes, distant.succes, new Set()),
-        quetes: unionId(local.quetes, distant.quetes, morts),
+        succes: unionId(local.succes, distant.succes, AUCUN_MORT),
+        quetes,
         supprimes: [...morts],
         creeLe: local.creeLe < distant.creeLe ? local.creeLe : distant.creeLe,
     };
-    const mois = new Set<string>();
+    const aRevoir = new Set<string>();
     for (const j of joursCroises(local, distant))
     {
         fusion = rebaremer(fusion, j);
-        mois.add(j.slice(0, 7));
+        aRevoir.add(mois(j));
     }
     // Enforce the monthly gold ceiling when 2 devices each fill part of it on different days
     const ici = new Set(local.entrees.map((e) => { return e.id; }));
     const labas = new Set(distant.entrees.map((e) => { return e.id; }));
-    const moisIci = new Set(local.entrees.filter((e) => { return !labas.has(e.id); }).map((e) => { return e.date.slice(0,
-        7); }));
+    const moisIci = new Set(local.entrees.filter((e) => { return !labas.has(e.id); })
+        .map((e) => { return mois(e.date); }));
     for (const e of distant.entrees)
     {
-        if (!ici.has(e.id) && moisIci.has(e.date.slice(0, 7)))
+        if (!ici.has(e.id) && moisIci.has(mois(e.date)))
         {
-            mois.add(e.date.slice(0, 7));
+            aRevoir.add(mois(e.date));
         }
     }
-    for (const m of mois)
+    for (const m of aRevoir)
     {
         fusion = replafonnerOr(fusion, m);
     }

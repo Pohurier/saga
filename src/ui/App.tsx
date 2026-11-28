@@ -10,6 +10,7 @@ import { Corps } from "./Corps";
 import { Forge } from "./Forge";
 import { SagaVue } from "./Saga";
 import { Plus } from "./Plus";
+import { verifierMinuteur } from "./minuteur";
 
 const ONGLETS = [
     { id: "jour", rune: "ᛞ", nom: "Jour" },
@@ -44,7 +45,14 @@ export function App()
     }, []);
 
 
-    useEffect(() => { history.replaceState(null, "", "#" + onglet); scrollTo(0, 0); }, [onglet]);  
+    useEffect(() => { history.replaceState(null, "", "#" + onglet); scrollTo(0, 0); }, [onglet]);
+
+    // The "Pomodoro terminé" notice comes whichever tab is shown, not only the Forge
+    useEffect(() =>
+    {
+        const t = setInterval(() => { verifierMinuteur(); }, 1000);
+        return () => { clearInterval(t); };
+    }, []);
 
     const xp = xpTotal(etat);
     const n = niveau(xp);
