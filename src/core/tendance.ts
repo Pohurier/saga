@@ -62,7 +62,7 @@ export function pente(pesees: Pesee[], fin: Jour, jours: number, minPoints = 6):
 export type Zone = "rapide" | "vive" | "bande" | "douce" | "stable" | "hausse" | "inconnue";
 
 // Classify a weekly slope - the reward stop at 1 kg/week and caution starts at 1.2
-// (docs/CAHIER_DES_CHARGES.md, D8)
+// (specification of the Snotra repository, D8)
 export function zone(p: number | null): Zone
 {
     if (p === null)
@@ -102,7 +102,7 @@ export const LIBELLE_ZONE: Record<Zone, string> = {
     inconnue: "Pas assez de pesées pour une tendance",
 };
 
-// Straight-line projection usd for the June target card
+// Straight-line projection usd for the target card
 export function projection(depuis: number, pente: number, jours: number): number
 {
     return depuis + pente * jours / 7;

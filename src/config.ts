@@ -1,5 +1,5 @@
-// Every number of the game lives here. docs/CAHIER_DES_CHARGES.md explains the
-// cohices, docs/recherche/ the evidence behind them. Change values here first
+// Every number of the game lives here. The specification of the Snotra repository explains
+// the choices (section codes such as B10 refer to it). Change values here first
 import type { Activite, Difficulte, Mode, Reglages, TacheJour, Recompense, Plaisir } from "./core/types";
 
 
@@ -16,11 +16,12 @@ export const REGLAGES_DEFAUT: Reglages = {
     dateCible: null,
     debutSagas: null,
     accord: "f",
+    heureArrivee: null,
 };
 
 // Accepted range of each setting - a zero XP rate divides by zero, and a negative
 // screen quota makes no sense. Personal ones may stay empty (null)
-export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date" | "accord"> = {
+export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date" | "accord" | "heure"> = {
     ecranBase: [0, 600],
     ecranPlafondGain: [0, 600],
     xpParPlaisir: [10, 10000],
@@ -32,10 +33,11 @@ export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date" |
     dateCible: "date",
     debutSagas: "date",
     accord: "accord",
+    heureArrivee: "heure",
 };
 
 export const REGLAGES_VIDABLES: ReadonlySet<keyof Reglages> = new Set(["poidsCible", "poidsCibleLong", "dateCible",
-                                                                         "debutSagas"]);
+                                                                         "debutSagas", "heureArrivee"]);
 
 // A weight read back from a fichier outside this range is a typo or a damaged line
 export const POIDS_MIN = 20;
