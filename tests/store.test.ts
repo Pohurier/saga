@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { etatVide } from "../src/core/etat";
+import { etatDepuis, etatVide } from "../src/core/etat";
 import { versJour } from "../src/core/dates";
 
 const CLE = "saga-etat-v1";
@@ -103,6 +103,21 @@ describe("store", () =>
         expect(types).toContain("yeux");
         expect(types).toContain("dehors");
         expect(types).toContain("pomodoro");
+    });
+
+    it("leaves alone the same state written back by another tab in another key order", async () =>
+    {
+        const m = stockage({});
+        const a = await magasin();
+        // Started empty : the settings stamp, then the tombstone, land after the keys of a new state
+        a.muter((e) => { return { ...e, reglages: { ecranBase: 30 }, reglagesMaj: 1 }; });
+        a.sauverPesee({ date: jour, poids: 90 });
+        a.supprimer(a.lireEtat().entrees.find((e) => { return e.type === "pesee"; })!.id);
+        const relu = JSON.stringify(etatDepuis(m.get(CLE)!, jour, true));
+        expect(relu).not.toBe(m.get(CLE));
+        m.set(CLE, relu);
+        a.surStockage(CLE);
+        expect(m.get(CLE)).toBe(relu);
     });
 
     it("deletes the weigh-in record with its line, and a new one recreates the line", async () =>
