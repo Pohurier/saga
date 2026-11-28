@@ -19,6 +19,26 @@ let manqueAuStockage = false; // This tab holds lines the stored copy lost
 let alerte: string | null = null;
 
 
+// Strip the sync token from backups set aside because they outlive the active state
+// Fall back to regex stripping by key name if the JSON is too damaged to parse
+function sansJeton(brut: string): string
+{
+    try
+    {
+        const lu = JSON.parse(brut);
+        if (lu && typeof lu === "object" && lu.sync && typeof lu.sync === "object")
+        {
+            delete lu.sync.jeton;
+        }
+        return JSON.stringify(lu);
+    }
+    catch
+    {
+        return brut.replace(/("jeton"\s*:\s*)"(?:[^"\\]|\\.)*"?/g, '$1""');
+    }
+}
+
+
 // Save an unreadable state under a separate key before overwriting anything
 // and if even that fails nothing is writen at all
 function charger(): Etat
@@ -50,7 +70,7 @@ function charger(): Etat
             const raison = (err as Error).message;
             try
             {
-                localStorage.setItem(cote, brut);
+                localStorage.setItem(cote, sansJeton(brut));
                 alerte = `Sauvegarde illisible (${raison}). Elle est gardée sous ${cote}, l'appli repart à vide.`;
             }
             catch
@@ -121,16 +141,23 @@ function rafraichir(): boolean
     }   
     catch (err)
     {
-        // Another tab running a newer version wrote it : it's set aside and this tab stops
-        // writing, an old version must never overwrite a newer state
+        // This tab stops writing either way. A newer version's state is good data, left under its
+        // key. A damaged one is set aside first, its token out
         console.warn("Saga : état d'un autre onglet illisible", err);
         bloque = true;
+        if (err instanceof SauvegardeFuture)
+        {
+            toast("Une version plus récente de Saga est ouverte ailleurs : recharge cette page.", 20000);
+            return false;
+        }
+        const cote = `${CLE}-illisible-${Date.now()}`;
         try
         {
-            localStorage.setItem(`${CLE}-illisible-${Date.now()}`, brut);
+            localStorage.setItem(cote, sansJeton(brut));
         }
         catch { /* the original stays under its key, nothing will overwrite it now */ }
-        toast("Une version plus récente de Saga est ouverte ailleurs : recharge cette page.", 20000);
+        toast(`Un autre onglet a laissé des données abîmées, gardées sous ${cote}. Cet onglet n'enregistre plus `
+            + "rien : recharge la page.", 20000);
         return false;
     }
 }

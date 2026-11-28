@@ -377,8 +377,15 @@ export function destination(s: SyncGithub): string
 
 // New sync settings. The weigh-ins stay as they are : each one names the journal it went to
 // a new destination receives the whole history without any of them looking edited
-export function nouvelleDestination(etat: Etat, s: SyncGithub): Etat
+// hote : the host serving the app. Every page of a github.io account shares one storage, any
+// other project published there would read the token
+export function nouvelleDestination(etat: Etat, s: SyncGithub, hote?: string): Etat
 {
+    if (s.jeton && hote && (hote === "github.io" || hote.endsWith(".github.io")))
+    {
+        throw new Error(`Jeton refusé sur ${hote} : les autres pages de ce domaine pourraient le lire. `
+                      + "Ouvre Saga depuis son propre domaine, puis règle la synchro.");
+    }
     if (s.profil !== undefined && !profilValide(s.profil))
     {
         throw new Error(`Profil invalide : ${s.profil}. Lettres minuscules, chiffres et tirets, 40 au plus.`);
