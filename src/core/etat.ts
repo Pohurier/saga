@@ -118,7 +118,7 @@ const CHAMPS: Record<string, Record<string, (v: unknown) => boolean>> = {
 
 function champsDuType(x: Brut): boolean
 {
-    // Own keys only, like DANS : "toString" would find a function on the prototype
+    // Own keys only, like DANS, since "toString" would find a function on the prototype
     if (!texte(x.type) || !Object.hasOwn(CHAMPS, x.type))
     {
         return false;
@@ -235,7 +235,8 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
         }),
         peseesRetirees: tableau(lu.peseesRetirees, (r) =>
         {
-            return estJour(r.date) ? { date: r.date, maj: fini(r.maj), horsCsv: r.horsCsv === true } : null;
+            return estJour(r.date) ? { date: r.date, maj: fini(r.maj), horsCsv: r.horsCsv === true,
+                ...(optionnel(r.visee) !== undefined ? { visee: optionnel(r.visee) } : {}) } : null;
         }),
         mensurations: tableau(lu.mensurations, (m) =>
         {
@@ -347,7 +348,7 @@ export function nouvelId(): string
 // The disruption covering a day, the most recently created one wins
 export function periodeDu(etat: Etat, j: Jour): PeriodeMode | undefined
 {
-    // Decided by edit time then id, never by array order : every device picks the same one
+    // The edit time then the id decide, never the array order. Every device picks the same one
     let derniere: PeriodeMode | undefined;
     const rang = (m: PeriodeMode) => { return String(m.maj ?? 0).padStart(15, "0") + m.id; };
     for (const m of etat.modes)

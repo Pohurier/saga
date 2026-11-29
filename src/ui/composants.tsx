@@ -123,7 +123,8 @@ export function Champ({ label, children }: { label: string; children: ComponentC
 
 // Bounds every free text field holds, a title is read on one phone line
 export const LONGUEUR_TITRE = 80;
-export const MOTIF_NOMBRE = "[0-9]+([.,][0-9]+)?";
+// Allow surrounding spaces in the pattern because nombre() trims pasted values like " 78,4"
+export const MOTIF_NOMBRE = "\\s*[0-9]+([.,][0-9]+)?\\s*";
 
 
 export function nombre(v: string): number | undefined

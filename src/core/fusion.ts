@@ -54,7 +54,7 @@ function unionId<T extends { id: string }>(a: T[], b: T[], morts: ReadonlySet<st
     {
         m.set(y.id, m.has(y.id) ? prefere(m.get(y.id)!, y) : y);
     }
-    // Sorted by id : the ids start with their creation time, the order is the order of creation
+    // Sorted by id. The ids start with their creation time and keep the order of creation
     return [...m.values()].filter((x) => { return !morts.has(x.id); }).sort(parId);
 }
 
@@ -138,7 +138,7 @@ function unionDate<T extends { date: Jour; maj: number }>(a: T[], b: T[],
         }
         else
         {
-            // Edited within the same millisecond on 2 devices : the canonical copy, on both
+            // When 2 devices edit within the same millisecond both keep the canonical copy
             const g = x.maj !== deja.maj ? (x.maj > deja.maj ? x : deja) : canon(deja, x);
             m.set(x.date, combine(g, g === x ? deja : x));
         }
@@ -162,6 +162,24 @@ function memePesee(g: Pesee, p: Pesee): Pesee
         return reste;
     }
     return g.exporteeVers || !p.exporteeVers ? g : { ...g, exporteeVers: p.exporteeVers };
+}
+
+
+// Compute the newest timestamp a tombstone deletes, falling back to maj before
+// visee existed
+export function limite(r: PeseeRetiree): number
+{
+    return r.visee ?? r.maj;
+}
+
+
+// The day's weigh-in taken out, its tombstone naming the copy it deleted
+export function retirerPesee(e: Etat, date: Jour, maintenant: number): Etat
+{
+    const visee = e.pesees.find((p) => { return p.date === date; })?.maj;
+    const retraits = (e.peseesRetirees ?? []).filter((r) => { return r.date !== date; });
+    return { ...e, pesees: e.pesees.filter((p) => { return p.date !== date; }),
+             peseesRetirees: [...retraits, { date, maj: maintenant, ...(visee !== undefined ? { visee } : {}) }] };
 }
 
 
@@ -251,7 +269,7 @@ function joursCroises(local: Etat, distant: Etat): Jour[]
             jours.add(e.date);
         }
     }
-    // In date order whichever side merges : a day scored again reads the days before it
+    // Days go in date order whichever side merges. A day scored again reads the days before it
     return [...jours].sort();
 }
 
@@ -292,12 +310,12 @@ export function fusionner(local: Etat, distant: Etat): Etat
 {
     const morts = new Set([...local.supprimes, ...distant.supprimes]);
     const retraits = unionDate(local.peseesRetirees ?? [], distant.peseesRetirees ?? [], memeRetrait);
-    const retireLe = new Map(retraits.map((r) => { return [r.date, r.maj]; }));
+    const retireLe = new Map(retraits.map((r) => { return [r.date, limite(r)]; }));
     const pesees = unionDate(local.pesees, distant.pesees, memePesee).filter((p) =>
     {
         return p.maj > (retireLe.get(p.date) ?? -1);
     });
-    // One revision per date : the canonical one of the day, whichever side brought it
+    // One revision per date is kept. It's the canonical one of the day whichever side brought it
     const revisions: Revision[] = [];
     const toutes = [...local.budget.revisions, ...distant.budget.revisions];
     for (const r of toutes.sort((x, y) => { return parDate(x, y) || parCle(x, y); }))
@@ -312,7 +330,7 @@ export function fusionner(local: Etat, distant: Etat): Etat
     const majLabas = distant.reglagesMaj ?? 0;
     const reglagesDistants = majIci !== majLabas ? majLabas > majIci
         : canon(local.reglages, distant.reglages) !== local.reglages;
-    // One comebck quest per starting day : each device opened its own with its own id
+    // One comeback quest per starting day is kept. Each device opened its own with its own id
     const parDebut = new Map<Jour, Quete>();
     for (const q of unionId(local.quetes, distant.quetes, morts))
     {

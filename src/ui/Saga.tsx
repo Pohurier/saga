@@ -6,7 +6,7 @@ import { aujour, muter, noter, toast, useEtat } from "./store";
 import { accorde, bornesSaga, euros, niveau, orDisponible, orDuMois, rang, sagaDu, series, xpParDomaine,
         xpTotal } from "../core/bilan";
 import { CATALOGUE_DEFIS, defCatalogue } from "../core/defis";
-import { propositionRevision } from "../core/reglement";
+import { propositionRevision, repondreRevision } from "../core/reglement";
 import { SUCCES, titreSucces } from "../core/succes";
 import { nouvelId, reglages } from "../core/etat";
 import { joli } from "../core/dates";
@@ -61,26 +61,15 @@ function Series()
     );
 }
 
-// The proposed floor and ceiling replace the budget, the review is kept in its history
 function accepter(revision: Revision)
 {
-    muter((e) =>
-    {
-        const budget = { plancher: revision.plancher, plafond: revision.plafond, revisions: [...e.budget.revisions,
-            revision], maj: Date.now() };
-        return { ...e, budget };
-    }, ["Budget révisé"]);
+    muter((e) => { return repondreRevision(e, revision, true, Date.now()); }, ["Budget révisé"]);
 }
 
 
-// Declining still records the review, with the current values : the same saga doesn't ask twice
 function garder(revision: Revision)
 {
-    muter((e) =>
-    {
-        const refus = { ...revision, plancher: e.budget.plancher, plafond: e.budget.plafond, raison: "Budget conservé" };
-        return { ...e, budget: { ...e.budget, revisions: [...e.budget.revisions, refus] } };
-    }, ["Budget conservé"]);
+    muter((e) => { return repondreRevision(e, revision, false, Date.now()); }, ["Budget conservé"]);
 }
 
 function SagaCourante()

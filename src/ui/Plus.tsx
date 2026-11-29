@@ -58,10 +58,12 @@ function Modes()
     avenir.sort((a, b) => { return a.debut.localeCompare(b.debut); });
     const declarer = () =>
     {
-        const p = { id: nouvelId(), mode, debut, fin, planifie: debut > j, libelle: libelle || undefined,
+        // A label of spaces alone would show as an empty line, the mode's own name stands instead
+        const p = { id: nouvelId(), mode, debut, fin, planifie: debut > j, libelle: libelle.trim() || undefined,
                     maj: Date.now() };
         muter((e) => { return { ...e, modes: [...e.modes, p] }; },
               [debut > j ? "Perturbation planifiée" : "Mode activé"]);
+        setLibelle("");
     };
     const oublier = (id: string, messages: string[] = []) =>
     {
@@ -287,7 +289,7 @@ function Sauvegarde()
     {
         const texte = await f.text();
         // A csv is the Snotra journal, anything else a full backup
-        if (f.name.endsWith(".csv"))
+        if (f.name.toLowerCase().endsWith(".csv"))
         {
             importerPesees(lireCsv(texte));
         }
@@ -307,7 +309,16 @@ function Sauvegarde()
                 <button type="button" class="secondaire" onClick={exporter}>Exporter (JSON)</button>
                 <label class="bouton secondaire">
                     Importer JSON ou CSV Snotra
-                    <input type="file" accept=".json,.csv" hidden onChange={(e) => { const f = e.currentTarget.files?.[0]; if (f) importer(f); }} />
+                    <input type="file" accept=".json,.csv" hidden onChange={(e) =>
+                    {
+                        const f = e.currentTarget.files?.[0];
+                        // Clear the file input right away so the same file can be picked again after fixing it
+                        e.currentTarget.value = "";
+                        if (f)
+                        {
+                            importer(f);
+                        }
+                    }} />
                 </label>
             </div>
         </Carte>
@@ -378,6 +389,7 @@ function Parametres()
 {
     const etat = useEtat();
     const r = reglages(etat);
+    const [confirmer, setConfirmer] = useState(false);
     return (
         <Carte titre="Réglages" rune="ᛗ">
             <p class="aide">Tout est ajustable selon ton expérience. Les points déjà gagnés ne changent pas.</p>
@@ -414,12 +426,26 @@ function Parametres()
                     }} />
                 </Champ>
             </div>
-            <button type="button" class="lien" onClick={() => muter((x: Etat) =>
-            {
-                return { ...x, reglages: {}, reglagesMaj: Date.now() };
-            }, ["Réglages par défaut"])}>
-                Revenir aux valeurs par défaut ({Object.keys(REGLAGES_DEFAUT).length} réglages)
-            </button>
+            {/* Two steps : one slipped tap would wipe the targets and the saga start on every device */}
+            {!confirmer && (
+                <button type="button" class="lien" onClick={() => { setConfirmer(true); }}>
+                    Revenir aux valeurs par défaut ({Object.keys(REGLAGES_DEFAUT).length} réglages)
+                </button>
+            )}
+            {confirmer && (
+                <div>
+                    <p class="aide">Efface aussi tes cibles et le début des sagas, sur tous tes appareils.</p>
+                    <div class="grille-choix">
+                        <button type="button" class="secondaire" onClick={() => { setConfirmer(false); }}>Annuler</button>
+                        <button type="button" class="principal" onClick={() =>
+                        {
+                            setConfirmer(false);
+                            muter((x: Etat) => { return { ...x, reglages: {}, reglagesMaj: Date.now() }; },
+                                  ["Réglages par défaut"]);
+                        }}>Effacer</button>
+                    </div>
+                </div>
+            )}
         </Carte>
     );
 }

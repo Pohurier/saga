@@ -3,7 +3,7 @@
 import { useAbonnement } from "./abonnement";
 import type { Etat, Jour, Mensuration, Pesee } from "../core/types";
 import { etatDepuis, etatVide, nouvelId, SauvegardeFuture } from "../core/etat";
-import { fusionner } from "../core/fusion";
+import { fusionner, retirerPesee } from "../core/fusion";
 import { synchroniser } from "../core/sync";
 import { aujourdhui, lundi } from "../core/dates";
 import { enregistrer, finaliser, rebaremer, retirerRattrapage, type Brouillon } from "../core/regles";
@@ -394,15 +394,6 @@ export function noter(b: Brouillon)
 }
 
 
-// A weigh-in taken back : its record goes, with a dated tombstone so a sync can't bring it back
-function retirerPesee(e: Etat, date: Jour): Etat
-{
-    const retraits = (e.peseesRetirees ?? []).filter((r) => { return r.date !== date; });
-    return { ...e, pesees: e.pesees.filter((p) => { return p.date !== date; }),
-             peseesRetirees: [...retraits, { date, maj: Date.now() }] };
-}
-
-
 // Deleting a journal line also undoes what it stood for (the pesée, a ticked étape), then
 // the day is scored again : a cumul that lost a part keeps its caps
 export function supprimer(id: string)
@@ -418,7 +409,7 @@ export function supprimer(id: string)
                             supprimes: [...e.supprimes, id] };
         if (ligne.type === "pesee")
         {
-            suite = retirerPesee(suite, ligne.date);
+            suite = retirerPesee(suite, ligne.date, Date.now());
         }
         if (ligne.type === "etape" || ligne.type === "projet_clos")
         {

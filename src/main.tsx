@@ -4,8 +4,19 @@ import { ecouterInstallation } from "./ui/installation";
 import "./ui/tokens.css";
 import "./ui/styles.css";
 
-ecouterInstallation();
-render(<App />, document.getElementById("app")!);
+const racine = document.getElementById("app")!;
+// Break out of iframes in JS because a meta CSP can't enforce frame-ancestors
+// and offer a link to open Saga in its own tab
+if (window.top !== window.self)
+{
+    racine.replaceChildren(Object.assign(document.createElement("a"), { href: location.href, target: "_blank",
+        rel: "noopener noreferrer", textContent: "Ouvrir Saga dans son propre onglet" }));
+}
+else
+{
+    ecouterInstallation();
+    render(<App />, racine);
+}
 
 // offline support, only in the built app so development never serves stale code
 if ("serviceWorker" in navigator && import.meta.env.PROD)

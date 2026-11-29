@@ -198,6 +198,23 @@ export function regler(depart: Etat, aujour: Jour): Reglement
 
 // At the end of each saga the treat budget is reviewed against the 6 week trend
 // It's only a proposal, the user decides (autonomy, B1)
+// The answer to a budget review, once per saga : a second tap or another tab finds it answered
+// Declined, the review is still kept with the current values
+export function repondreRevision(etat: Etat, r: Revision, accepte: boolean, maintenant: number): Etat
+{
+    if (etat.budget.revisions.some((x) => { return x.date >= sagaDu(etat, r.date).debut; }))
+    {
+        return etat;
+    }
+    const b = etat.budget;
+    const budget = accepte ? { plancher: r.plancher, plafond: r.plafond, revisions: [...b.revisions,
+        r], maj: maintenant }
+        : { ...b, revisions: [...b.revisions, { ...r, plancher: b.plancher, plafond: b.plafond,
+                                               raison: "Budget conservé" }] };
+    return { ...etat, budget };
+}
+
+
 export function propositionRevision(etat: Etat, aujour: Jour): Revision | null
 {
     const saga = sagaDu(etat, aujour);

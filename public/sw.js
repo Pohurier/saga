@@ -43,7 +43,7 @@ async function precacher()
 }
 
 
-// A failed precache fails the install : the browser keeps the previous worker and its whole
+// A failed precache fails the install. The browser then keeps the previous worker and its whole
 // cache, and tries again at the next visit. Taking over half-filled would delete the last working copy
 async function installer()
 {
@@ -67,8 +67,8 @@ self.addEventListener("install", (e) => { e.waitUntil(installer()); });
 self.addEventListener("activate", (e) => { e.waitUntil(activer()); });
 
 
-// One adoption at a time : 2 navigations getting 2 builds during a publication would each
-// purge the other's bundles. Queued, the last one wins whole
+// Adoptions run one at a time. 2 navigations getting 2 builds during a publication would each
+// purge the other's bundles. In the queue the last one wins whole
 let file = Promise.resolve();
 
 function adopter(html)
@@ -101,7 +101,7 @@ const ATTENTE_RESEAU = 4000;
 async function pageReseau(e)
 {
     const resp = await fetch(new Request(e.request.url, { cache: "no-cache", credentials: "same-origin" }));
-    // Only the app's own page becomes the offline page : a manifest or an icon opened in a tab
+    // Only the app's own page becomes the offline page. A manifest or an icon opened in a tab
     // under the scope must not be served in its place
     const chemin = new URL(e.request.url).pathname;
     const racine = new URL(self.registration.scope).pathname;
@@ -138,7 +138,11 @@ async function page(e)
 // Store the copy under waitUntil because the worker can be stopped before it finishes
 function ranger(e, resp)
 {
-    e.waitUntil(caches.open(CACHE).then((c) => { return c.put(e.request, resp); }));
+    // Ignore quota errors here because the live response was already served
+    e.waitUntil(caches.open(CACHE).then((c) => { return c.put(e.request, resp); }).catch((err) =>
+    {
+        console.warn("Saga : copie hors ligne refusée", err);
+    }));
 }
 
 async function asset(e)

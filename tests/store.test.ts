@@ -180,6 +180,18 @@ describe("store", () =>
         expect(a.lireEtat().pesees[0].poids).toBe(89.5);
     });
 
+    it("lets the browser take a pasted number with spaces around, as nombre() does", async () =>
+    {
+        const { MOTIF_NOMBRE, nombre } = await import("../src/ui/composants");
+        // The browser anchors a pattern on the whole value, spaces included
+        const motif = new RegExp(`^(?:${MOTIF_NOMBRE})$`, "v");
+        for (const v of [" 78,4", "78,4 ", "78.4", "15"])
+        {
+            expect([motif.test(v), nombre(v) !== undefined]).toEqual([true, true]);
+        }
+        expect(motif.test("7 8")).toBe(false);
+    });
+
     it("takes a comeback bonus back with the line that earned it", async () =>
     {
         stockage({});

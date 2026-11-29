@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat, Pesee } from "../src/core/types";
 import { estHeure, estJour, etatDepuis, etatVide, modeDu, reglages, reglageValide } from "../src/core/etat";
-import { fusionner, importerSauvegarde } from "../src/core/fusion";
+import { fusionner, importerSauvegarde, retirerPesee } from "../src/core/fusion";
 import { supprimable } from "../src/core/defis";
 import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, rang, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
-import { regler, propositionRevision } from "../src/core/reglement";
+import { regler, propositionRevision, repondreRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
 import { cheminsDuProfil, completerCsv, destination, importerHistorique, lireCsv, nouvelleDestination, profilValide,
         synchroniser, urlApi, urlDepot } from "../src/core/sync";
@@ -355,6 +355,19 @@ describe("settlement", () =>
         const r = propositionRevision(e, "2027-01-11")!;
         expect(r.plafond).toBe(7);
         expect(r.plancher).toBe(3);
+    });
+
+    it("takes one answer per saga, a second tap or another tab changes nothing", () =>
+    {
+        const e = { ...etatVide("2026-11-30"), pesees: pesees("2026-11-30", 42, 99, -0.1) };
+        const r = propositionRevision(e, "2027-01-11")!;
+        const une = repondreRevision(e, r, true, 5);
+        expect(une.budget.revisions).toHaveLength(1);
+        expect(repondreRevision(une, r, false, 6)).toBe(une);
+        expect(repondreRevision(une, r, true, 7)).toBe(une);
+        const refus = repondreRevision(e, r, false, 5);
+        expect([refus.budget.plancher, refus.budget.plafond, refus.budget.revisions[0].raison])
+            .toEqual([e.budget.plancher, e.budget.plafond, "Budget conservé"]);
     });
 
     it("lowers the ceiling on a stall only when it can, and says so", () =>
@@ -1400,6 +1413,26 @@ describe("notebook csv, read and written", () =>
 });
 
 
+describe("a deleted weigh-in across devices", () =>
+{
+    it("never lets a late deletion take a weigh-in typed again elsewhere", () =>
+    {
+        const j = "2026-11-25";
+        const base = { ...etatVide("2026-11-20"), pesees: [{ date: j, poids: 70.9, maj: 1 }] };
+        // Device B deletes it then types it again, device A, not synced, deletes the old copy later
+        const b = { ...retirerPesee(base, j, 2), pesees: [{ date: j, poids: 70.4, maj: 3 }] };
+        const a = retirerPesee(base, j, 4);
+        for (const f of [fusionner(a, b), fusionner(b, a)])
+        {
+            expect(champ(f.pesees, "poids")).toEqual([70.4]);
+        }
+        // Against the copy it deleted, the tombstone still holds, an old one without visee too
+        expect(fusionner(a, base).pesees).toEqual([]);
+        expect(fusionner({ ...base, peseesRetirees: [{ date: j, maj: 4 }] }, b).pesees).toEqual([]);
+    });
+});
+
+
 describe("what the user may take back", () =>
 {
     it("never merges a backup of another profile", () =>
@@ -1459,14 +1492,13 @@ describe("where a token may be kept", () =>
     it("refuses sync settings with an empty repository, branch or state file", () =>
     {
         const s = { ...etatSynchro().sync! };
-        for (const [cle, motif] of [["depot", /Dépôt requis/], ["branche", /Branche requis/],
-                                    ["cheminEtat", /Fichier d'état requis/]] as const)
+        const vides = [["depot", /Dépôt requis/], ["branche", /Branche requise/],
+                       ["cheminEtat", /Fichier d'état requis/]] as const;
+        for (const [cle, motif] of vides)
         {
             expect(() => { return nouvelleDestination(etatVide("2026-11-20"), { ...s, [cle]: " " }); }).toThrow(motif);
         }
-    })
-        {
-        }
+    });
 });
 
 
