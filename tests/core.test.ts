@@ -9,7 +9,7 @@ import { regler, propositionRevision, repondreRevision } from "../src/core/regle
 import { pente, zone, moyenne7 } from "../src/core/tendance";
 import { cheminsDuProfil, completerCsv, destination, importerHistorique, lireCsv, nouvelleDestination, profilValide,
         synchroniser, urlApi, urlDepot } from "../src/core/sync";
-import { ajouterJours, lundi } from "../src/core/dates";
+import { ajouterJours, dureeEnSemaines, lundi } from "../src/core/dates";
 import { SUCCES, titreSucces } from "../src/core/succes";
 
 
@@ -1409,6 +1409,39 @@ describe("notebook csv, read and written", () =>
         const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
         expect(c.csv.split("\n").slice(0, 3)).toEqual([ENTETE, "2026-11-24,70.7,,,,,,,appli",
                                                        "2026-11-25,70.4,,,,,,,sure"]);
+    });
+});
+
+
+describe("what the screen tells is what it gives", () =>
+{
+    // Draws in order : a surprise, on the screen side, then the XP amount
+    const tirages = (...v: number[]) => { let i = 0; return () => { return v[i++] ?? 0.99; }; };
+
+    it("gives a surprise only the screen minutes left under the day's cap", () =>
+    {
+        const j = "2026-11-25";
+        const gain = (n: number): Entree =>
+        {
+            return { id: "g" + n, type: "bonus", cle: "k" + n, raison: "r", date: j, heure: "08:00", xp: 0, or: 0,
+                     gainEcran: n, domaine: "esprit" };
+        };
+        const surprise = (e: Etat) =>
+        {
+            return enregistrer(e, { type: "yeux", date: j }, tirages(0.01, 0.1, 0.5)).entrees
+                .find((x) => { return x.type === "bonus" && x.cle.startsWith("surprise:"); })!;
+        };
+        const presque = surprise({ ...etatVide(j), entrees: [gain(35)] });
+        expect([presque.gainEcran, (presque as { raison: string }).raison]).toEqual([5,
+            "Surprise : 5 min d'écran offertes"]);
+        const plein = surprise({ ...etatVide(j), entrees: [gain(40)] });
+        expect([plein.gainEcran, plein.xp > 0]).toEqual([0, true]);
+    });
+
+    it("says less than a week rather than 0 weeks", () =>
+    {
+        expect([dureeEnSemaines(3), dureeEnSemaines(7), dureeEnSemaines(30)])
+            .toEqual(["moins d'une semaine", "1 semaine", "4 semaines"]);
     });
 });
 

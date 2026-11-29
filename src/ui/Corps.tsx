@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { aujour, muter, useEtat } from "./store";
 import { moyenne7, pente, projection, zone, LIBELLE_ZONE } from "../core/tendance";
 import { budget, catalogue } from "../core/bilan";
-import { ecartJours, joli } from "../core/dates";
+import { dureeEnSemaines, ecartJours, joli } from "../core/dates";
 import { nouvelId, reglages } from "../core/etat";
 import { BoutonIcone, Carte, Choix, Feuille, fr1, LONGUEUR_TITRE } from "./composants";
 import { Graphique } from "./Graphique";
@@ -77,7 +77,7 @@ export function Corps()
                     // Format weight delta in words because a minus sign read as a loss when the target is higher
                     <p class="aide">
                         Rythme nécessaire : {requis <= 0 ? "perte" : "prise"} de {fr1(Math.abs(requis))} kg/sem pendant
-                        {" "}{Math.round(jours / 7)} semaines.
+                        {" "}{dureeEnSemaines(jours)}.
                     </p>
                 )}
                 {proj !== null && parametres.dateCible && (

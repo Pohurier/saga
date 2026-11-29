@@ -77,6 +77,18 @@ const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août"
               "sept.", "oct.", "nov.", "déc."];
 const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 
+// Format span in weeks because "0 semaines" for a target 3 days away reads like nothing left to do
+export function dureeEnSemaines(jours: number): string
+{
+    if (jours < 7)
+    {
+        return "moins d'une semaine";
+    }
+    const n = Math.round(jours / 7);
+    return n === 1 ? "1 semaine" : `${n} semaines`;
+}
+
+
 export function joli(j: Jour, avecJour = false): string
 {
     const d = versDate(j);

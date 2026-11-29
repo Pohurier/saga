@@ -291,7 +291,10 @@ function Sauvegarde()
         // A csv is the Snotra journal, anything else a full backup
         if (f.name.toLowerCase().endsWith(".csv"))
         {
-            importerPesees(lireCsv(texte));
+            // A copy of the journal : its weigh-ins are already there, the next sync must not write them
+            // back over what the journal holds. Without a sync set, there's no journal to name yet
+            const s = lireEtat().sync;
+            importerPesees(lireCsv(texte, s?.cheminCsv ? destination(s) : undefined));
         }
         else
         {
