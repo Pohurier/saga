@@ -34,7 +34,7 @@ The icons come from `public/icone.svg` (favicon and "any" icons) and from `icone
 
 ## Data
 
-Everything is stored on the phone (localStorage). The sync, set in the Plus tab, pushes the state to a **private** GitHub repository that several people may share : each profile has its own file `data/saga/<profile>.json` and its weigh-in journal `data/saga/<profile>.csv`, and a state is never merged with another profile's. The weight targets, the target date and the start of the sagas are profile settings, empty by default : nothing personal lives in this public repository. The GitHub token stays on the device.
+Everything is stored on the phone (localStorage). The sync, set in the Plus tab, pushes the state to a **private** GitHub repository that several people may share : each profile has its own file `data/saga/<profile>.json` and its weigh-in journal `data/saga/<profile>.csv`, and a state is never merged with another profile's. A profile is a way of tidying, not a barrier : anyone holding a token on that repository can read and rewrite every profile's weigh-ins, so it's only shared between people who trust each other. The weight targets, the target date and the start of the sagas are profile settings, empty by default : nothing personal lives in this public repository. The GitHub token stays on the device.
 This repository only holds the code and can be public.
 
 ## Publishing on GitHub Pages

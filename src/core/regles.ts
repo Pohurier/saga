@@ -213,13 +213,20 @@ function surprise(etat: Etat, b: Brouillon, hasard: () => number): Entree | null
     // Run the RNG draw last to avoid consuming randomness when the day already had a surprise
     if (!SANS_SURPRISE.has(b.type) && !dejaEue() && hasard() < PROBA_SURPRISE)
     {
-        const ecran = hasard() < 0.4;
+        // Grant only remaining screen minutes under the daily cap, or XP if already full
+        let gagnees = 0;
+        for (const e of etat.entrees)
+        {
+            gagnees += e.date === b.date ? e.gainEcran : 0;
+        }
+        const minutes = Math.min(15, Math.max(0, reglages(etat).ecranPlafondGain - gagnees));
+        const ecran = hasard() < 0.4 && minutes > 0;
         const xp = ecran ? 0 : 10 + Math.floor(hasard() * 3) * 10;
         s = finaliser(etat, {
             type: "bonus", date: b.date, cle: `surprise:${b.date}`,
-            raison: ecran ? "Surprise : 15 min d'écran offertes" : `Surprise : +${xp} XP`,
+            raison: ecran ? `Surprise : ${minutes} min d'écran offertes` : `Surprise : +${xp} XP`,
             domaine: domaineDe(etat, b),
-        }, xp, ecran ? 15 : 0);
+        }, xp, ecran ? minutes : 0);
     }
     return s;
 }
