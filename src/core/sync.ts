@@ -3,7 +3,7 @@
 // daily journal so the R analysis picks them up without retyping
 import type { Etat, Pesee, SyncGithub } from "./types";
 import { estJour, etatDepuis } from "./etat";
-import { fusionner } from "./fusion";
+import { fusionner, limite } from "./fusion";
 import { POIDS_MAX, POIDS_MIN } from "../config";
 
 
@@ -216,7 +216,7 @@ export interface Completion { csv: string; ajoutees: string[]; corrigees: string
                               douteuses: string[] }
 
 
-// An unpaired quote leaves the split of a line uncertain : rewritten, it would lose its own columns
+// Skip rewriting lines with unpaired quotes because splitting their columns is uncertain
 function douteuse(l: string): boolean
 {
     return (l.split("\"").length - 1) % 2 === 1;
@@ -230,7 +230,7 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
 {
     // The notebook leaves rows of bare commas, they carry nothing
     const lignes = lignesDe(csv).filter((l) => { return l.trim() !== "" && !/^,+$/.test(l); });
-    // A file whose 1st line is already a day has lost its header : that line is a weigh-in
+    // Treat the 1st line as a weigh-in if it starts with a date because the header is missing
     const sansEntete = lignes.length > 0 && estJour(cellules(lignes[0])[0]);
     const entete = (sansEntete ? undefined : lignes.shift())
         ?? "date,poids_kg,fat_pct,eau_pct,muscles_pct,os_pct,obj_moins05_kg,obj_moins10_kg,saisie";
@@ -298,8 +298,8 @@ export function completerCsv(csv: string, pesees: Pesee[], retraits: string[] = 
         }
     }
     gardees.sort((a, b) => { return cellules(a)[0].localeCompare(cellules(b)[0]); });
-    // The file keeps its own line ends : a csv saved by a spreadsheet would otherwise come back
-    // with every line changed. The byte order mark still goes, R would read it into the 1st header
+    // Preserve existing line endings because a spreadsheet CSV would otherwise diff every line
+    // Strip the byte order mark so R doesn't read it into the 1st header
     const fin = csv.includes("\r\n") ? "\r\n" : "\n";
     r.csv = [entete, ...gardees].join(fin) + fin;
     return r;
@@ -330,7 +330,7 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     if (distantFichier)
     {
         const distant = etatDepuis(distantFichier.contenu, local.creeLe);
-        // 2 people share the repository : a state file of another profile is never merged into this one
+        // Refuse to merge a state file belonging to another profile on a shared repository
         if (distant.profil && distant.profil !== qui)
         {
             throw new Error(`${s.cheminEtat} appartient au profil ${distant.profil}, pas à ${qui}. `
@@ -414,11 +414,12 @@ export function nouvelleDestination(etat: Etat, s: SyncGithub, hote?: string): E
                       + "Ouvre Saga depuis son propre domaine, puis règle la synchro.");
     }
     // Empty, a branch makes reads land on the default one and writes send branch ""
-    for (const [champ, nom] of [[s.depot, "Dépôt"], [s.branche, "Branche"], [s.cheminEtat, "Fichier d'état"]])
+    const requis = [[s.depot, "Dépôt requis"], [s.branche, "Branche requise"], [s.cheminEtat, "Fichier d'état requis"]];
+    for (const [champ, manque] of requis)
     {
         if (!champ.trim())
         {
-            throw new Error(`${nom} requis : remplis ce champ, puis enregistre.`);
+            throw new Error(`${manque} : remplis ce champ, puis enregistre.`);
         }
     }
     if (s.profil !== undefined && !profilValide(s.profil))
@@ -479,7 +480,7 @@ export function lireCsv(csv: string, depuis?: string): Pesee[]
 export function importerHistorique(etat: Etat, pesees: Pesee[]): { etat: Etat; n: number }
 {
     const connues = new Set(etat.pesees.map((p) => { return p.date; }));
-    const retireLe = new Map((etat.peseesRetirees ?? []).map((r) => { return [r.date, r.maj]; }));
+    const retireLe = new Map((etat.peseesRetirees ?? []).map((r) => { return [r.date, limite(r)]; }));
     const neuves = pesees.filter((p) => { return !connues.has(p.date) && p.maj > (retireLe.get(p.date) ?? -1); });
     const toutes = [...etat.pesees, ...neuves].sort((a, b) => { return a.date.localeCompare(b.date); });
     return { etat: { ...etat, pesees: toutes }, n: neuves.length };

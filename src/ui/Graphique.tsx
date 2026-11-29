@@ -16,7 +16,9 @@ const BAS = 22;
 
 export function Graphique({ pesees, jours, cible }: { pesees: Pesee[]; jours: number; cible?: number })
 {
-    const [survol, setSurvol] = useState<number | null>(null);
+    // Index into one scale's point array - using it on anoter scale would pick the wrong day
+    const [pointe, setSurvol] = useState<{ i: number; jours: number } | null>(null);
+    const survol = pointe?.jours === jours ? pointe.i : null;
     if (pesees.length < 2)
     {
         return <p class="aide">Le graphique apparaît après deux pesées.</p>;
@@ -62,7 +64,7 @@ export function Graphique({ pesees, jours, cible }: { pesees: Pesee[]; jours: nu
         const px = ((e.clientX - r.left) / r.width) * L;
         let best = 0;
         vues.forEach((p, i) => { if (Math.abs(x(p.date) - px) < Math.abs(x(vues[best].date) - px)) best = i; });
-        setSurvol(best);
+        setSurvol({ i: best, jours });
     };
 
     return (

@@ -94,9 +94,10 @@ export interface PeriodeMode
     maj?: number;
 }
 
-// A deleted pesée : any copy of that day edited before maj is dead. horsCsv once
+// A deleted pesée - visee is the maj of the deleted copy so older copies stay dead while a newer
+// edit on another device survives. Without visee, any copy edited before maj. horsCsv once
 // its app line has leaved the Snotra journal
-export interface PeseeRetiree { date: Jour; maj: number; horsCsv?: boolean }
+export interface PeseeRetiree { date: Jour; maj: number; horsCsv?: boolean; visee?: number }
 
 
 export interface Etape { id: string; titre: string; faite?: Jour; maj?: number }

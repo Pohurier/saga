@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import preact from "@preact/preset-vite";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 // Give each build its own offline cache by replacing __BUILD__ with a hash of the
@@ -20,9 +20,15 @@ function versionDuWorker(): Plugin
         },
         generateBundle(_, bundle)
         {
-            const worker = readFileSync(resolve(import.meta.dirname, "public/sw.js"), "utf8");
-            empreinte = createHash("sha256").update(Object.keys(bundle).sort().join("|")).update(worker)
-                .digest("hex").slice(0, 12);
+            // The bundles by name, and every fichier of public by content, the worker included : a new
+            // icon or manifest writen alone give a new cache too
+            const h = createHash("sha256").update(Object.keys(bundle).sort().join("|"));
+            const publics = resolve(import.meta.dirname, "public");
+            for (const nom of readdirSync(publics).sort())
+            {
+                h.update(nom).update(readFileSync(resolve(publics, nom)));
+            }
+            empreinte = h.digest("hex").slice(0, 12);
         },
         closeBundle()
         {
