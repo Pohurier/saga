@@ -46,7 +46,7 @@ function domaineDe(etat: Etat, b: Brouillon): Domaine
 }
 
 // XP and screen minutes a draft earns, given the rest of its day
-function bareme(etat: Etat, b: Brouillon): { xp: number; gainEcran: number }
+export function bareme(etat: Etat, b: Brouillon): { xp: number; gainEcran: number }
 {
     const j = b.date;
     switch (b.type)

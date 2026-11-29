@@ -4,7 +4,7 @@ import type { Activite, Difficulte, Jour, TacheJour } from "../core/types";
 import { ACTIVITES, DIFFICULTES, POIDS_MAX, POIDS_MIN, TACHES, XP } from "../config";
 import { noter, sauverMensuration, sauverPesee, useEtat } from "./store";
 import { budget, catalogue } from "../core/bilan";
-import { minutesTache } from "../core/regles";
+import { bareme, minutesTache } from "../core/regles";
 import { Champ, Choix, MOTIF_NOMBRE, nombre } from "./composants";
 
 
@@ -153,6 +153,7 @@ interface PropsSport
 
 export function FormSport({ date, fini, activite: init, minutes: initMinutes }: PropsSport)
 {
+    const etat = useEtat();
     const [activite, setActivite] = useState<Activite>(init ?? "salle");
     const [choix, setChoix] = useState(initMinutes ?? 30);
     const [difficulte, setDifficulte] = useState<Difficulte>("moderee");
@@ -163,7 +164,8 @@ export function FormSport({ date, fini, activite: init, minutes: initMinutes }: 
     const libreOk = libre.trim() === "" || libreValide;
     // Recompute on each render because clearing the field digit by digit falls back to the selected preset
     const minutes = libre.trim() !== "" && libreValide ? Math.round(nLibre!) : choix;
-    const xp = Math.round(minutes * XP.sportParMinute[difficulte]);
+    // Preview the XP actually credited after daily caps and earlier sessions
+    const xp = bareme(etat, { type: "sport", date, activite, minutes, difficulte }).xp;
     // A trek opens on long durations, any other session on short ones
     const long = (initMinutes ?? 0) >= 180;
     const durees = [15, 30, 45, 60, 90, 180, 240, 360].filter((m) => { return long ? m >= 60 : m <= 180; });
