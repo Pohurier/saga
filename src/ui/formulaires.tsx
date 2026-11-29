@@ -154,13 +154,16 @@ interface PropsSport
 export function FormSport({ date, fini, activite: init, minutes: initMinutes }: PropsSport)
 {
     const [activite, setActivite] = useState<Activite>(init ?? "salle");
-    const [minutes, setMinutes] = useState(initMinutes ?? 30);
+    const [choix, setChoix] = useState(initMinutes ?? 30);
     const [difficulte, setDifficulte] = useState<Difficulte>("moderee");
     const [libre, setLibre] = useState("");
-    const xp = Math.round(minutes * XP.sportParMinute[difficulte]);
     // A typed duration of 0, below zero or not a number would leave the previous one recorded
     const nLibre = nombre(libre);
-    const libreOk = libre.trim() === "" || (nLibre !== undefined && nLibre >= 1 && nLibre <= 600);
+    const libreValide = nLibre !== undefined && nLibre >= 1 && nLibre <= 600;
+    const libreOk = libre.trim() === "" || libreValide;
+    // Recompute on each render because clearing the field digit by digit falls back to the selected preset
+    const minutes = libre.trim() !== "" && libreValide ? Math.round(nLibre!) : choix;
+    const xp = Math.round(minutes * XP.sportParMinute[difficulte]);
     // A trek opens on long durations, any other session on short ones
     const long = (initMinutes ?? 0) >= 180;
     const durees = [15, 30, 45, 60, 90, 180, 240, 360].filter((m) => { return long ? m >= 60 : m <= 180; });
@@ -177,18 +180,10 @@ export function FormSport({ date, fini, activite: init, minutes: initMinutes }: 
                 ); })}
             </div>
             <h3>Durée</h3>
-            <Choix valeur={minutes} onChange={(m) => { setMinutes(m); setLibre(""); }} options={optionsDuree} />
+            <Choix valeur={minutes} onChange={(m) => { setChoix(m); setLibre(""); }} options={optionsDuree} />
             <Champ label="ou en minutes">
                 <input inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} value={libre} placeholder="ex. 40"
-                       onInput={(e) =>
-                       {
-                           setLibre(e.currentTarget.value);
-                           const n = nombre(e.currentTarget.value);
-                           if (n !== undefined && n >= 1 && n <= 600)
-                           {
-                               setMinutes(Math.round(n));
-                           }
-                       }} />
+                       onInput={(e) => { setLibre(e.currentTarget.value); }} />
             </Champ>
             <h3>Difficulté</h3>
             <Choix valeur={difficulte} onChange={setDifficulte} options={optionsDifficulte} />

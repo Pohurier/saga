@@ -7,6 +7,7 @@ import { aNePasRater, budget, catalogue, ecrans } from "../core/bilan";
 import { modeDu, periodeDu, reglages } from "../core/etat";
 import { duJour, minutesTache } from "../core/regles";
 import { CONSOMMATION } from "../core/reglement";
+import { supprimable } from "../core/defis";
 import { joli } from "../core/dates";
 import { aujour, noter, supprimer, useEtat } from "./store";
 import { Barre, BoutonIcone, Carte, Feuille, Info, Pastilles } from "./composants";
@@ -247,7 +248,7 @@ export function Jour()
                             <span class="heure">{ligne.heure}</span>
                             <span class="quoi">{libelleEntree(ligne, etat)}</span>
                             <span class="gain">{ligne.xp ? `+${ligne.xp}` : ""}</span> 
-                            {ligne.type !== "bonus" && (
+                            {supprimable(ligne, etat) && (
                                 <button type="button" class="discret" aria-label="Supprimer" onClick={() => supprimer(ligne.id)}>✕</button>
                             )}
                         </li>

@@ -274,6 +274,18 @@ function fusionSagas(local: Saga[], distant: Saga[], morts: Set<string>): Saga[]
 }
 
 
+// A backup file merged in by hand. Like a sync, another profile's state is never poured into this one
+export function importerSauvegarde(ici: Etat, lu: Etat): Etat
+{
+    const qui = ici.sync?.profil ?? ici.profil;
+    if (lu.profil && qui && lu.profil !== qui)
+    {
+        throw new Error(`sauvegarde du profil ${lu.profil}, pas de ${qui} : rien n'est importé`);
+    }
+    return fusionner(ici, lu);
+}
+
+
 // Merge the local copy with the remote one. Nothing recorded on either device is lost
 // edited records keep their newest copy, and a merged day still respects its caps
 export function fusionner(local: Etat, distant: Etat): Etat

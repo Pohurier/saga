@@ -1,6 +1,6 @@
 // Saga challenges checked automatically from the journal when possible so a
 // tick reflects logged entries. Manual ones (books, novels) stay on the honour system
-import type { Activite, Defi, Etat, Jour } from "./types";
+import type { Activite, Defi, Entree, Etat, Jour } from "./types";
 import { ajouterJours, joursDe, lundi, ouvre } from "./dates";
 
 export interface Suivi { fait: boolean; progres: string }
@@ -159,4 +159,22 @@ export function defCatalogue(d: Defi): DefCatalogue | undefined
 {
     return CATALOGUE_DEFIS.find((c) => { return c.id === d.auto; })
         ?? CATALOGUE_DEFIS.find((c) => { return c.titre === d.titre; });
+}
+
+
+// A journal line the user may take back. A bonus never, a challenge checked from the journal
+// neither : the next settlement would check it again at once
+export function supprimable(ligne: Entree, etat: Etat): boolean
+{
+    if (ligne.type === "bonus")
+    {
+        return false;
+    }
+    if (ligne.type === "defi")
+    {
+        const d = etat.sagas.find((s) => { return s.numero === ligne.saga; })?.defis
+            .find((x) => { return x.id === ligne.defi; });
+        return !(d && defCatalogue(d)?.suivi);
+    }
+    return true;
 }
