@@ -331,8 +331,9 @@ export function aNePasRater(etat: Etat, j: Jour): string[]
     {
         return [];
     }
-    // Only habits actually practised in the week before : a lapse, not a habit never started
-    const semaine = joursDe(ajouterJours(j, -8), ajouterJours(j, -2));
+    // Kept the day before yesterday, missed yesterday : the only case the comeback bonus pays
+    // (rattrapage in regles.ts), the banner never promises one it won't give
+    const avantHier = ajouterJours(j, -2);
     const rater: string[] = [];
     for (const c of CIBLES_SEMAINE)
     {
@@ -340,8 +341,7 @@ export function aNePasRater(etat: Etat, j: Jour): string[]
         {
             continue;
         }
-        const pratiquee = semaine.some((d) => { return compteJour(etat, d, c.id); });
-        if (pratiquee && !compteJour(etat, hier, c.id) && !compteJour(etat, j, c.id))
+        if (compteJour(etat, avantHier, c.id) && !compteJour(etat, hier, c.id) && !compteJour(etat, j, c.id))
         {
             rater.push(c.libelle); 
         }

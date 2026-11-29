@@ -150,14 +150,47 @@ describe("store", () =>
         s.supprimer(s.lireEtat().entrees.find((e) => { return e.type === "tache" && e.heure === "08:00"; })!.id);
         s.noter({ type: "tache", date: jour, quoi: "menage", minutes: 10, heure: "10:00" });
         let xp = 0;
+        let ecran = 0;
         for (const e of s.lireEtat().entrees)
         {
             if (e.type === "tache")
             {
                 xp += e.xp;
+                ecran += e.gainEcran;
             }
         }
         expect(xp).toBe(25);
+        // The 10 screen minutes of the threshold move to the line left, never lost for the day
+        expect(ecran).toBe(10);
+    });
+
+    it("reads a weigh-in another tab noted before saving this one", async () =>
+    {
+        const m = stockage({});
+        const a = await magasin();
+        a.noter({ type: "yeux", date: jour });
+        // Tab B notes the day's weigh-in, tab A hasn't heard of it yet
+        const b = JSON.parse(m.get(CLE)!);
+        b.entrees.push({ id: "zz-b", type: "pesee", date: jour, heure: "07:00", xp: 5, or: 0, gainEcran: 0,
+                         domaine: "corps" });
+        b.pesees.push({ date: jour, poids: 90, maj: 1 });
+        m.set(CLE, JSON.stringify(b));
+        a.sauverPesee({ date: jour, poids: 89.5 });
+        expect(a.lireEtat().entrees.filter((e) => { return e.type === "pesee"; })).toHaveLength(1);
+        expect(a.lireEtat().pesees[0].poids).toBe(89.5);
+    });
+
+    it("takes a comeback bonus back with the line that earned it", async () =>
+    {
+        stockage({});
+        const s = await magasin();
+        s.noter({ type: "pesee", date: "2026-11-23" });
+        s.noter({ type: "pesee", date: jour });
+        const bonus = () => { return s.lireEtat().entrees.filter((e) => { return e.type === "bonus"
+            && e.cle.startsWith("rattrapage:"); }); };
+        expect(bonus()).toHaveLength(1);
+        s.supprimer(s.lireEtat().entrees.find((e) => { return e.type === "pesee" && e.date === jour; })!.id);
+        expect(bonus()).toEqual([]);
     });
 
     it("sends a merged backup at the next sync", async () =>

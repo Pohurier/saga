@@ -235,8 +235,16 @@ export function propositionRevision(etat: Etat, aujour: Jour): Revision | null
             raison = "Ça descend doucement : le budget reste le même";
             break;
         case "stable": case "hausse":
-            plafond = Math.max(plancher + 1, plafond - 1);
-            raison = "La tendance stagne : le plafond baisse d'un cran, le plancher ne bouge pas";
+            // The ceiling keeps one treat above the floor, and a stall never raises it
+            if (plafond - 1 >= plancher + 1)
+            {
+                plafond -= 1;
+                raison = "La tendance stagne : le plafond baisse d'un cran, le plancher ne bouge pas";
+            }
+            else
+            {
+                raison = "La tendance stagne, le plafond est déjà au plus bas : le budget reste le même";
+            }
             break;
         default:
             raison = "Pas assez de pesées sur la saga : le budget reste le même";

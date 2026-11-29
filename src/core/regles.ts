@@ -131,9 +131,14 @@ export function finaliser(etat: Etat, b: Brouillon, xpImpose?: number, gainImpos
 // Daily habits watched by the "never miss twice" rule
 function cleHabitude(e: Entree | Brouillon): string | null
 {
-    if (e.type === "pesee" || e.type === "repas")
+    if (e.type === "pesee")
     {
         return e.type;
+    }
+    // A meal out of the plan doesn't keep the habit, the reminder banner reads it the same way
+    if (e.type === "repas")
+    {
+        return e.niveau === "non" ? null : "repas";
     }
     if (e.type === "tache")
     {
@@ -151,6 +156,21 @@ function aDejaFait(etat: Etat, j: Jour, cle: string): boolean
         return minutesTache(etat, j, cle.slice(6) as TacheJour) >= XP.tacheSeuilMin;
     }
     return etat.entrees.some((e) => { return e.date === j && cleHabitude(e) === cle; });
+}
+
+
+// A comeback bonus leaves with the line that earned it, once the day no longer keeps the habit
+export function retirerRattrapage(etat: Etat, ligne: Entree): Etat
+{
+    const cle = cleHabitude(ligne);
+    if (!cle || aDejaFait(etat, ligne.date, cle))
+    {
+        return etat;
+    }
+    const k = `rattrapage:${cle}:${ligne.date}`;
+    const morts = etat.entrees.filter((x) => { return x.type === "bonus" && x.cle === k; }).map((x) => { return x.id; });
+    return morts.length ? { ...etat, entrees: etat.entrees.filter((x) => { return !morts.includes(x.id); }),
+                            supprimes: [...etat.supprimes, ...morts] } : etat;
 }
 
 
@@ -237,21 +257,42 @@ const RELATIFS: ReadonlySet<string> = new Set(["pesee", "sport", "tache", "pomod
 
 
 // The day's relative lines scored again in the order they where made, after a deletion
-// or a merge. Untouched state when no point moves
-export function rebaremer(etat: Etat, j: Jour): Etat
+// or a merge. Untouched state when no point moves. retiree : the deleted line, what it held
+// may go to the lines of its kind left behind it, never more
+export function rebaremer(etat: Etat, j: Jour, retiree?: Entree): Etat
 {
     const concerne = (e: Entree) => { return e.date === j && RELATIFS.has(e.type); };
+    const meme = (e: Entree) =>
+    {
+        return retiree !== undefined && e.type === retiree.type
+            && (e.type !== "tache" || (retiree.type === "tache" && e.quoi === retiree.quoi));
+    };
+    let libreXp = retiree?.xp ?? 0;
+    let libreEcran = retiree?.gainEcran ?? 0;
+    let libreOr = retiree?.or ?? 0;
     const ordre = etat.entrees.filter(concerne);
     ordre.sort((a, b) => { return (a.heure + a.id).localeCompare(b.heure + b.id); });
     let cours: Etat = { ...etat, entrees: etat.entrees.filter((e) => { return !concerne(e); }) };
     const refaites = new Map<string, Entree>();
     for (const e of ordre)
     {
-        // Points only go down, to hold a cap : a setting loosened since never pays a line what it
-        // didn't earn. Gold stays frozen while the XP doesn't move
+        // Points go down to hold a cap, and up only by what the deleted line freed : a setting
+        // loosened since never pays a line what it didn't earn. A merge frees nothing
         const bar = bareme(cours, e as unknown as Brouillon);
-        const calc = { xp: Math.min(bar.xp, e.xp), gainEcran: Math.min(bar.gainEcran, e.gainEcran) };
-        const or = calc.xp === e.xp ? e.or : Math.min(e.or, orPour(cours, j, calc.xp));
+        const calc = { xp: Math.min(bar.xp, e.xp + (meme(e) ? libreXp : 0)),
+                       gainEcran: Math.min(bar.gainEcran, e.gainEcran + (meme(e) ? libreEcran : 0)) };
+        let or = e.or;
+        if (calc.xp < e.xp)
+        {
+            or = Math.min(e.or, orPour(cours, j, calc.xp));
+        }
+        else if (calc.xp > e.xp)
+        {
+            or = Math.min(e.or + libreOr, orPour(cours, j, calc.xp));
+            libreOr -= Math.max(0, or - e.or);
+        }
+        libreXp -= Math.max(0, calc.xp - e.xp);
+        libreEcran -= Math.max(0, calc.gainEcran - e.gainEcran);
         const pareil = calc.xp === e.xp && calc.gainEcran === e.gainEcran && or === e.or;
         const neuve = pareil ? e : { ...e, xp: calc.xp, gainEcran: calc.gainEcran, or };
         if (!pareil)
