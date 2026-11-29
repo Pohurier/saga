@@ -207,15 +207,33 @@ describe("store", () =>
 
     it("sends a merged backup at the next sync", async () =>
     {
-        // The pending sync never fires here : timers stopped too
+        // Timers stopped : the pending sync fires only when the test moves the clock
         vi.useFakeTimers({ now: MIDI });
+        // Stub navigator.onLine because Node leaves it undefined and looks offline
+        vi.stubGlobal("navigator", { onLine: true });
+        const appels: string[] = [];
+        vi.stubGlobal("fetch", vi.fn(async (adresse: string, init?: RequestInit) =>
+        {
+            const url = new URL(adresse);
+            appels.push(`${init?.method ?? "GET"} ${url.pathname}`);
+            if (url.pathname === "/repos/compte/donnees")
+            {
+                return new Response(JSON.stringify({ private: true }));
+            }
+            return init?.method === "PUT" ? new Response("{}")
+                : new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }));
         const e = { ...etatVide(jour), sync: { jeton: "jeton-de-test", depot: "compte/donnees", branche: "main",
-                                              cheminEtat: "data/saga/alice.json", cheminCsv: "" } };
+                                              profil: "alice", cheminEtat: "data/saga/alice.json", cheminCsv: "" } };
         stockage({ [CLE]: JSON.stringify(e) });
         const s = await magasin();
-        expect(s.synchroAEnvoyer()).toBe(false);
+        // Whatever the opening did is out of the count : only the merged backup's own sync is looked at
+        await vi.advanceTimersByTimeAsync(60_000);
+        appels.length = 0;
         s.remplacer(s.lireEtat(), "Sauvegarde fusionnée");
         expect(s.synchroAEnvoyer()).toBe(true);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(appels).toContain("PUT /repos/compte/donnees/contents/data/saga/alice.json");
     });
 
     it("sets a damaged state aside without its token, parsable or not", async () =>

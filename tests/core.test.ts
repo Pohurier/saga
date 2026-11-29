@@ -1505,6 +1505,10 @@ describe("a period read back field by field", () =>
             { id: "b", mode: "voyage", debut: "2026-11-05", fin: "2026-11-02" }] }), "2026-11-30");
         expect(e.modes).toEqual([{ id: "a", mode: "voyage", debut: "2026-11-02", fin: "2026-11-05", planifie: false }]);
         expect("note" in e.entrees[0]).toBe(false);
+        const s = etatDepuis(JSON.stringify({ version: 1, entrees: [{ id: "s", type: "sport", date: "2026-11-02",
+            activite: "salle", minutes: 30, difficulte: "faible", pirate: "x", xp: 10 }] }), "2026-11-30").entrees[0];
+        expect("pirate" in s).toBe(false);
+        expect(s).toMatchObject({ activite: "salle", minutes: 30, difficulte: "faible", xp: 10 });
     });
 });
 

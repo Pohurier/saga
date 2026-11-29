@@ -138,21 +138,17 @@ function entreeLue(x: Brut): Entree | null
     }
     // The richest real line is worth 120 XP : beyond 1000 it's a damaged one
     // Gold follows the same cap : at best 1 cent per XP, 1000 cents on one line
-    const e: Brut = { ...x, xp: Math.min(1000, Math.max(0, fini(x.xp))), or: Math.min(1000, Math.max(0, fini(x.or))),
+    // The shared fields and those of its type, nothing else : a key added by hand to a backup
+    // would otherwise ride along to the private repository at every sync
+    const e: Brut = { id: x.id, type: x.type, date: x.date, heure: estHeure(x.heure) ? x.heure : "00:00",
+                      xp: Math.min(1000, Math.max(0, fini(x.xp))), or: Math.min(1000, Math.max(0, fini(x.or))),
                       // The richest line earns 20 screen minutes
                       gainEcran: Math.min(60, Math.max(0, fini(x.gainEcran))),
-                      heure: estHeure(x.heure) ? x.heure : "00:00",
-                      domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine };
-    for (const k of ["minutes", "cout"])
+                      domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine,
+                      ...(texte(x.note) ? { note: x.note } : {}) };
+    for (const k of Object.keys(CHAMPS[x.type as string]))
     {
-        if (k in x)
-        {
-            e[k] = Math.max(0, fini(x[k]));
-        }
-    }
-    if ("note" in e && !texte(e.note))
-    {
-        delete e.note;
+        e[k] = k === "minutes" || k === "cout" ? Math.max(0, fini(x[k])) : x[k];
     }
     return e as unknown as Entree;
 }
