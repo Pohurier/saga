@@ -91,11 +91,12 @@ export function regler(depart: Etat, aujour: Jour): Reglement
     const m = moyenne7(etat.pesees, aujour);
     if (m !== null)
     {
-        // The highest 7 day mean sice the start decides every milestone at once
+        // The highest 7 day mean sice the start decides every milestone at once. A weigh-in dated
+        // after the settled day, imported or mistyped, never counts as a weight already lost
         let haut = 0;
-        for (const p of etat.pesees)  
+        for (const p of etat.pesees)
         {
-            if (p.date >= etat.creeLe)
+            if (p.date >= etat.creeLe && p.date <= aujour)
             {
                 haut = Math.max(haut, moyenne7(etat.pesees, p.date) ?? 0);
             }
@@ -159,13 +160,23 @@ export function regler(depart: Etat, aujour: Jour): Reglement
         for (const d of saga.defis)
         {
             const suivi = defCatalogue(d)?.suivi;
-            const dejaFait = etat.entrees.some((e) => { return e.type === "defi" &&
-                                                       e.saga === saga.numero && e.defi === d.id; });
-            if (!suivi || dejaFait)
+            if (!suivi)
             {
                 continue;
             }
-            if (!suivi(etat, debut, borne).fait)
+            const lignes = etat.entrees.filter((e) => { return e.type === "defi" &&
+                                                       e.saga === saga.numero && e.defi === d.id; });
+            const fait = suivi(etat, debut, borne).fait;
+            // Revoke the challenge and its XP if its proving entry was deleted
+            if (lignes.length && !fait)
+            {
+                const morts = new Set(lignes.map((e) => { return e.id; }));
+                etat = { ...etat, entrees: etat.entrees.filter((e) => { return !morts.has(e.id); }),
+                         supprimes: [...etat.supprimes, ...morts] };
+                messages.push(`Défi retiré : ${d.titre}, ce qui le prouvait a été supprimé`);
+                continue;
+            }
+            if (lignes.length || !fait)
             {
                 continue;
             }

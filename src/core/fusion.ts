@@ -183,9 +183,13 @@ export function retirerPesee(e: Etat, date: Jour, maintenant: number): Etat
 }
 
 
+// Keep the highest deleted timestamp across tombstones to stop a 3rd device from
+// resurrecting an older copy
 function memeRetrait(g: PeseeRetiree, p: PeseeRetiree): PeseeRetiree
 {
-    return g.maj !== p.maj || g.horsCsv || !p.horsCsv ? g : { ...g, horsCsv: true }; 
+    const visee = Math.max(limite(g), limite(p));
+    const horsCsv = g.horsCsv || (g.maj === p.maj && p.horsCsv);
+    return { ...g, visee, ...(horsCsv ? { horsCsv: true } : {}) };
 }
 
 
@@ -240,37 +244,61 @@ function dedoublonner(entrees: Entree[]): Entree[]
 }
 
 
-// Days where each copy brought lines the other didn't had : their caps are checked again
-function joursCroises(local: Etat, distant: Etat): Jour[]
+interface AReviser { retirees: Entree[]; relevables: Set<string> }
+
+// Days whose points are walked again after the merge. Lines deleted on one side free what they
+// held, lines each device brought the same day are scored on the joined day, and a line scored
+// differently on each side is settled whichever side merges
+function joursARevoir(local: Etat, distant: Etat, morts: ReadonlySet<string>): [Jour, AReviser][]
 {
-    const ici = new Set(local.entrees.map((e) => { return e.id; }));
-    const labas = new Set(distant.entrees.map((e) => { return e.id; }));
-    const seulsIci = new Set<Jour>();
-    for (const e of local.entrees)
+    const jours = new Map<Jour, AReviser>();
+    const jour = (j: Jour) =>
     {
-        if (!labas.has(e.id))
+        const r = jours.get(j) ?? { retirees: [], relevables: new Set<string>() };
+        jours.set(j, r);
+        return r;
+    };
+    // Deduplicate dead lines by canonical copy to free the exact same points on both devices
+    const mortes = new Map<string, Entree>();
+    for (const e of [...local.entrees, ...distant.entrees])
+    {
+        if (morts.has(e.id))
         {
-            seulsIci.add(e.date);
+            const deja = mortes.get(e.id);
+            mortes.set(e.id, deja ? canon(deja, e) : e);
         }
     }
-    const jours = new Set<Jour>();
-    const parId = new Map(local.entrees.map((e) => { return [e.id, e]; }));
+    for (const e of [...mortes.values()].sort(parId))
+    {
+        jour(e.date).retirees.push(e);
+    }
+    const ici = new Map(local.entrees.map((e) => { return [e.id, e]; }));
+    const labas = new Map(distant.entrees.map((e) => { return [e.id, e]; }));
+    const seuls = (de: Etat, autre: Map<string, Entree>) =>
+    {
+        return de.entrees.filter((e) => { return !autre.has(e.id) && !morts.has(e.id); });
+    };
+    const seulsIci = seuls(local, labas);
+    const seulsLabas = seuls(distant, ici);
+    const joursIci = new Set(seulsIci.map((e) => { return e.date; }));
+    const joursLabas = new Set(seulsLabas.map((e) => { return e.date; }));
+    for (const e of [...seulsIci, ...seulsLabas])
+    {
+        if (joursIci.has(e.date) && joursLabas.has(e.date))
+        {
+            jour(e.date).relevables.add(e.id);
+        }
+    }
     for (const e of distant.entrees)
     {
-        // The same line scored differently on each side : one copy was capped by an earlier
-        // merge, the other not yet. The day is scored again whichever side merges
-        const autre = parId.get(e.id);
+        const autre = ici.get(e.id);
         if (autre && (autre.xp !== e.xp || autre.or !== e.or || autre.gainEcran !== e.gainEcran))
         {
-            jours.add(e.date);
-        }
-        if (!ici.has(e.id) && seulsIci.has(e.date)) 
-        {
-            jours.add(e.date);
+            jour(e.date);
         }
     }
     // Process dates in chronological order because rescoring a day reads earlier days
-    return [...jours].sort();
+    return [...jours.entries()].sort(([a], [b]) => { return a.localeCompare(b); });
 }
 
 
@@ -398,9 +426,9 @@ export function fusionner(local: Etat, distant: Etat): Etat
         return e.type !== "projet_clos" || !connu || clos.has(e.projet);
     }) };
     const aRevoir = new Set<string>();
-    for (const j of joursCroises(local, distant))
+    for (const [j, r] of joursARevoir(local, distant, morts))
     {
-        fusion = rebaremer(fusion, j);
+        fusion = rebaremer(fusion, j, r.retirees, r.relevables);
         aRevoir.add(mois(j));
     }
     // Enforce the monthly gold ceiling when 2 devices each fill part of it on different days

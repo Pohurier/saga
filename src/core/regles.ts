@@ -266,28 +266,39 @@ const RELATIFS: ReadonlySet<string> = new Set(["pesee", "sport", "tache", "pomod
 // The day's relative lines scored again in the order they where made, after a deletion
 // or a merge. Untouched state when no point moves. retiree : the deleted line, what it held
 // may go to the lines of its kind left behind it, never more
-export function rebaremer(etat: Etat, j: Jour, retiree?: Entree): Etat
+const SANS_RELEVE: ReadonlySet<string> = new Set();
+
+// Category sharing a freed daily cap (sport or a single chore)
+function sorte(e: Entree): string
+{
+    return e.type === "tache" ? "tache:" + e.quoi : e.type;
+}
+
+
+// retirees free their gains to their kind, relevables are lines a merge just joined
+export function rebaremer(etat: Etat, j: Jour, retirees: readonly Entree[] = [],
+    relevables: ReadonlySet<string> = SANS_RELEVE): Etat
 {
     const concerne = (e: Entree) => { return e.date === j && RELATIFS.has(e.type); };
-    const meme = (e: Entree) =>
+    const libre = new Map<string, { xp: number; ecran: number; or: number }>();
+    for (const r of retirees)
     {
-        return retiree !== undefined && e.type === retiree.type
-            && (e.type !== "tache" || (retiree.type === "tache" && e.quoi === retiree.quoi));
-    };
-    let libreXp = retiree?.xp ?? 0;
-    let libreEcran = retiree?.gainEcran ?? 0;
-    let libreOr = retiree?.or ?? 0;
+        const l = libre.get(sorte(r)) ?? { xp: 0, ecran: 0, or: 0 };
+        libre.set(sorte(r), { xp: l.xp + r.xp, ecran: l.ecran + r.gainEcran, or: l.or + r.or });
+    }
     const ordre = etat.entrees.filter(concerne);
     ordre.sort((a, b) => { return (a.heure + a.id).localeCompare(b.heure + b.id); });
     let cours: Etat = { ...etat, entrees: etat.entrees.filter((e) => { return !concerne(e); }) };
     const refaites = new Map<string, Entree>();
     for (const e of ordre)
     {
-        // Points go down to hold a cap, and up only by what the deleted line freed : a setting
-        // loosened since never pays a line what it didn't earn. A merge frees nothing
+        // Points go down to hold a cap, and up only by what a deleted line freed or for a line just
+        // merged in : a setting loosened since never pays an old line what it didn't earn
         const bar = bareme(cours, e as unknown as Brouillon);
-        const calc = { xp: Math.min(bar.xp, e.xp + (meme(e) ? libreXp : 0)),
-                       gainEcran: Math.min(bar.gainEcran, e.gainEcran + (meme(e) ? libreEcran : 0)) };
+        const releve = relevables.has(e.id);
+        const credit = libre.get(sorte(e)) ?? { xp: 0, ecran: 0, or: 0 };
+        const calc = { xp: releve ? bar.xp : Math.min(bar.xp, e.xp + credit.xp),
+                       gainEcran: releve ? bar.gainEcran : Math.min(bar.gainEcran, e.gainEcran + credit.ecran) };
         let or = e.or;
         if (calc.xp < e.xp)
         {
@@ -295,11 +306,14 @@ export function rebaremer(etat: Etat, j: Jour, retiree?: Entree): Etat
         }
         else if (calc.xp > e.xp)
         {
-            or = Math.min(e.or + libreOr, orPour(cours, j, calc.xp));
-            libreOr -= Math.max(0, or - e.or);
+            or = Math.min(releve ? Infinity : e.or + credit.or, orPour(cours, j, calc.xp));
         }
-        libreXp -= Math.max(0, calc.xp - e.xp);
-        libreEcran -= Math.max(0, calc.gainEcran - e.gainEcran);
+        if (!releve)
+        {
+            libre.set(sorte(e), { xp: credit.xp - Math.max(0, calc.xp - e.xp),
+                                  ecran: credit.ecran - Math.max(0, calc.gainEcran - e.gainEcran),
+                                  or: credit.or - Math.max(0, or - e.or) });
+        }
         const pareil = calc.xp === e.xp && calc.gainEcran === e.gainEcran && or === e.or;
         const neuve = pareil ? e : { ...e, xp: calc.xp, gainEcran: calc.gainEcran, or };
         if (!pareil)
