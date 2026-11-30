@@ -837,7 +837,7 @@ describe("scoring again after a deletion", () =>
         e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 10, heure: "08:00" });
         e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 20, heure: "09:00" });
         const premiere = e.entrees[0];
-        e = rebaremer({ ...e, entrees: e.entrees.filter((x) => { return x.id !== premiere.id; }) }, j, premiere);
+        e = rebaremer({ ...e, entrees: e.entrees.filter((x) => { return x.id !== premiere.id; }) }, j, [premiere]);
         e = noter(e, { type: "tache", date: j, quoi: "menage", minutes: 10, heure: "10:00" });
         let xp = 0;
         let ecran = 0;
@@ -859,9 +859,50 @@ describe("scoring again after a deletion", () =>
         expect(champ(e.entrees, "xp")).toEqual([120, 0]);
         const erreur = e.entrees[0];
         const sans = { ...e, entrees: e.entrees.filter((x) => { return x.id !== erreur.id; }) };
-        expect(champ(rebaremer(sans, j, erreur).entrees, "xp")).toEqual([90]);
+        expect(champ(rebaremer(sans, j, [erreur]).entrees, "xp")).toEqual([90]);
         // Verify merging without the deleted line doesn't raise points
         expect(champ(rebaremer(sans, j).entrees, "xp")).toEqual([0]);
+    });
+
+    it("keeps the points a deletion gave back through the merge with the older copy", () =>
+    {
+        const j = "2026-11-25";
+        let ancien = noter(etatVide(j), { type: "sport", date: j, activite: "salle", minutes: 240,
+                                          difficulte: "intense", heure: "08:00" });
+        ancien = noter(ancien, { type: "sport", date: j, activite: "salle", minutes: 60, difficulte: "intense",
+                                 heure: "18:00" });
+        const erreur = ancien.entrees[0];
+        const ici = rebaremer({ ...ancien, entrees: ancien.entrees.filter((x) => { return x.id !== erreur.id; }),
+                                supprimes: [erreur.id] }, j, [erreur]);
+        for (const f of [fusionner(ici, ancien), fusionner(ancien, ici)])
+        {
+            expect(champ(f.entrees, "xp")).toEqual([90]);
+        }
+    });
+
+    it("pays the threshold 2 devices reach together, as one device would", () =>
+    {
+        const j = "2026-11-25";
+        const tache = (e: Etat, heure: string) =>
+        {
+            return noter(e, { type: "tache", date: j, quoi: "menage", minutes: 5, heure });
+        };
+        const total = (e: Etat) =>
+        {
+            let xp = 0;
+            let ecran = 0;
+            for (const x of e.entrees)
+            {
+                xp += x.xp;
+                ecran += x.gainEcran;
+            }
+            return [xp, ecran];
+        };
+        const seul = tache(tache(etatVide(j), "08:00"), "09:00");
+        const a = tache(etatVide(j), "08:00");
+        const b = tache(etatVide(j), "09:00");
+        expect(total(fusionner(a, b))).toEqual(total(seul));
+        expect(total(fusionner(b, a))).toEqual(total(seul));
     });
 
     it("hands out what the deleted line freed once, however loose the scale is now", () =>
@@ -873,7 +914,7 @@ describe("scoring again after a deletion", () =>
                      or: 0, gainEcran: 0, domaine: "corps" };
         };
         const e = { ...etatVide(j), entrees: [seance("b", "09:00", 0), seance("c", "10:00", 0)] };
-        expect(champ(rebaremer(e, j, seance("a", "08:00", 10)).entrees, "xp")).toEqual([10, 0]);
+        expect(champ(rebaremer(e, j, [seance("a", "08:00", 10)]).entrees, "xp")).toEqual([10, 0]);
     });
 
     it("returns the same state when no point moves", () =>
@@ -1404,6 +1445,18 @@ describe("notebook csv, read and written", () =>
         expect(apres.split("\n").filter((l) => { return l.startsWith("2026-11-25"); })).toHaveLength(2);
     });
 
+    it("keeps a note written over 2 lines in one record, sorted and read as one", () =>
+    {
+        const note = '2026-11-24,70.7,,,,,,,"matin\naprès sport"';
+        const c = completerCsv(`${ENTETE}\n${note}\n`, [{ date: "2026-11-25", poids: 70.4, maj: 2 }]);
+        expect(c.csv).toBe(`${ENTETE}\n${note}\n2026-11-25,70.4,,,,,,,appli\n`);
+        expect(lireCsv(c.csv).map((p) => { return [p.date, p.poids]; })).toEqual([["2026-11-24", 70.7],
+                                                                                  ["2026-11-25", 70.4]]);
+        // The same file saved with Windows line ends keeps them inside the note too
+        const crlf = completerCsv(`${ENTETE}\r\n${note.replace("\n", "\r\n")}\r\n`, []).csv;
+        expect(crlf).toBe(`${ENTETE}\r\n${note.replace("\n", "\r\n")}\r\n`);
+    });
+
     it("takes a first line holding a day for a weigh-in, not for a header", () =>
     {
         const c = completerCsv("2026-11-25,70.4,,,,,,,sure\n", [{ date: "2026-11-24", poids: 70.7, maj: 2 }]);
@@ -1442,6 +1495,53 @@ describe("what the screen tells is what it gives", () =>
     {
         expect([dureeEnSemaines(3), dureeEnSemaines(7), dureeEnSemaines(30)])
             .toEqual(["moins d'une semaine", "1 semaine", "4 semaines"]);
+    });
+});
+
+
+describe("what belongs to a profile and what a proof holds", () =>
+{
+    it("refuses to switch profile while weigh-ins imported alone are still here", () =>
+    {
+        const s = { ...etatSynchro().sync! };
+        const alice = { ...nouvelleDestination(etatVide("2026-11-20"), s),
+                        pesees: [{ date: "2026-11-21", poids: 70.7, maj: 1 }] };
+        expect(alice.entrees).toEqual([]);
+        expect(() => { return nouvelleDestination(alice, { ...s, profil: "bob" }); }).toThrow(/déjà le profil alice/);
+    });
+
+    it("never lets a 3rd device bring back a weigh-in typed again then deleted", () =>
+    {
+        const j = "2026-11-25";
+        const base = { ...etatVide("2026-11-20"), pesees: [{ date: j, poids: 70.9, maj: 1 }] };
+        // B deletes it, types it again, deletes that one too. A deletes its old copy later, C kept the 2nd
+        const b = retirerPesee({ ...retirerPesee(base, j, 2), pesees: [{ date: j, poids: 70.4, maj: 3 }] }, j, 4);
+        const a = retirerPesee(base, j, 5);
+        const c = { ...base, pesees: [{ date: j, poids: 70.4, maj: 3 }] };
+        expect(fusionner(fusionner(a, b), c).pesees).toEqual([]);
+        expect(fusionner(c, fusionner(b, a)).pesees).toEqual([]);
+    });
+
+    it("takes back a checked challenge once its proof is deleted", () =>
+    {
+        const j = "2026-11-25";
+        let e: Etat = { ...etatVide("2026-11-23"), sagas: [{ numero: 1, defis: [
+            { id: "rando", titre: "Une randonnée de 3 h ou plus", auto: "rando-3h" }] }] };
+        e = noter(e, { type: "sport", date: j, activite: "randonnee", minutes: 200, difficulte: "moderee" });
+        e = regler(e, j).etat;
+        const defi = deType(e, "defi");
+        expect(defi).toHaveLength(1);
+        const rando = deType(e, "sport")[0];
+        e = regler({ ...e, entrees: e.entrees.filter((x) => { return x.id !== rando.id; }) }, j).etat;
+        expect(deType(e, "defi")).toEqual([]);
+        expect(e.supprimes).toContain(defi[0].id);
+    });
+
+    it("never pays a milestone for weigh-ins dated after the settled day", () =>
+    {
+        const e = { ...etatVide("2026-11-01"), pesees: [...pesees("2026-11-01", 20, 80, 0),
+                                                         ...pesees("2027-11-01", 10, 100, 0)] };
+        expect(bonus(regler(e, "2026-11-20").etat, "palier:")).toEqual([]);
     });
 });
 

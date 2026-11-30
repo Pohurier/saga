@@ -151,10 +151,37 @@ function f1(x?: number): string
 const BOM = String.fromCharCode(0xfeff);
 
 
+// The records of a csv : a line break inside double quotes belongs to its cell (RFC 4180), kept as
+// written. A quote never closed would swallow the rest of the file : its line then stands alone
 function lignesDe(csv: string): string[]
 {
-    return (csv.startsWith(BOM) ? csv.slice(1) : csv).split(/\r?\n/);
-}  
+    const texte = csv.startsWith(BOM) ? csv.slice(1) : csv;
+    const physiques = texte.split(/\r?\n/);
+    const seps = texte.match(/\r?\n/g) ?? [];
+    const r: string[] = [];
+    let i = 0;
+    while (i < physiques.length)
+    {
+        let rec = physiques[i];
+        let k = i;
+        while (douteuse(rec) && k + 1 < physiques.length)
+        {
+            rec += seps[k] + physiques[k + 1];
+            k++;
+        }
+        if (douteuse(rec))
+        {
+            r.push(physiques[i]);
+            i++;
+        }
+        else
+        {
+            r.push(rec);
+            i = k + 1;
+        }
+    }
+    return r;
+}
 
 // One line of data/journal_quotidien.csv, same columns as the handwritten notebook
 // suite : every cell after the 5 measures, kept as written (objectives, source, any column added by hand)
@@ -426,8 +453,11 @@ export function nouvelleDestination(etat: Etat, s: SyncGithub, hote?: string): E
     {
         throw new Error(`Profil invalide : ${s.profil}. Lettres minuscules, chiffres et tirets, 40 au plus.`);
     }
-    // A state belongs to one person : switching profile here would pour these entries into someone else's
-    if (etat.profil && s.profil && etat.profil !== s.profil && etat.entrees.length > 0)
+    // A state belongs to one person : switching profile here would pour its records into someone else's
+    // Weigh-ins imported alone, with no journal line, belong to the profile just as much
+    const occupe = [etat.entrees, etat.pesees, etat.mensurations, etat.modes, etat.projets, etat.sagas, etat.achats,
+                    etat.plaisirs ?? [], etat.peseesRetirees ?? []].some((l) => { return l.length > 0; });
+    if (etat.profil && s.profil && etat.profil !== s.profil && occupe)
     {
         throw new Error(`Ce navigateur tient déjà le profil ${etat.profil}. Pour un autre profil, utilise un autre `
                       + "navigateur ou exporte puis vide les données de celui-ci.");

@@ -439,7 +439,7 @@ export function supprimer(id: string)
             suite = { ...suite, entrees: suite.entrees.filter((x) => { return !clotures.includes(x.id); }),
                       supprimes: [...suite.supprimes, ...clotures] };
         }
-        return retirerRattrapage(rebaremer(suite, ligne.date, ligne), ligne);
+        return retirerRattrapage(rebaremer(suite, ligne.date, [ligne]), ligne);
     }, ["Supprimé"]);
 }
 
