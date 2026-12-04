@@ -13,16 +13,17 @@ const ESSAIS = 4;
 
 export function fichierCommun(p: ProjetCommun): string
 {
-    return JSON.stringify({ version: 1, ...p }, null, 1);
+    const { depot: _, ...contenu } = p;
+    return JSON.stringify({ version: 1, ...contenu }, null, 1);
 }
 
 // Null for a damaged file, one of a newer version, or one renamed by hand
-function communDepuis(contenu: string, id: string): ProjetCommun | null
+function communDepuis(contenu: string, id: string, depot: string): ProjetCommun | null
 {
     try
     {
         const lu = JSON.parse(contenu);
-        const p = lu?.version === 1 ? communsLus([lu])[0] : undefined;
+        const p = lu?.version === 1 ? communsLus([lu], depot)[0] : undefined;
         return p?.id === id ? p : null;
     }
     catch (err)
@@ -59,7 +60,7 @@ async function accorder(s: SyncGithub, id: string, ici: ProjetCommun | undefined
     for (let essai = 1; ; essai++)
     {
         const f = await lire(s, chemin);
-        const labas = f ? communDepuis(f.contenu, id) : null;
+        const labas = f ? communDepuis(f.contenu, id, depotCommuns(s)) : null;
         if (f && !labas)
         {
             return null;
@@ -89,15 +90,14 @@ async function accorder(s: SyncGithub, id: string, ici: ProjetCommun | undefined
 }
 
 
-export interface Accord { copie: Pick<Etat, "communs" | "communsDe">; illisibles: string[] }
+export interface Accord { copie: Pick<Etat, "communs">; illisibles: string[] }
 
 
 export async function synchroniserCommuns(s: SyncGithub, etat: Etat): Promise<Accord>
 {
-    const depot = depotCommuns(s);
-    // After a change of repository the old projects stay behind, shared with other people
-    const gardes = etat.communsDe && etat.communsDe !== depot ? [] : etat.communs ?? [];
-    const ici = new Map(fusionCommuns(gardes, []).map((p) => { return [p.id, p]; }));
+    const tous = fusionCommuns(etat.communs ?? [], []);
+    const ailleurs = tous.filter((p) => { return p.depot !== depotCommuns(s); });
+    const ici = new Map(tous.filter((p) => { return !ailleurs.includes(p); }).map((p) => { return [p.id, p]; }));
     const labas = new Map<string, string>();
     for (const f of await lister(s, DOSSIER_COMMUNS))
     {
@@ -107,12 +107,18 @@ export async function synchroniserCommuns(s: SyncGithub, etat: Etat): Promise<Ac
             labas.set(id, f.sha);
         }
     }
+    const empreintes = new Map(await Promise.all([...ici].map(async ([id, p]) =>
+    {
+        return [id, await empreinte(fichierCommun(p))] as const;
+    })));
     const illisibles: string[] = [];
     // One after the other, GitHub refuses parallel writes on a branch
     for (const id of new Set([...ici.keys(), ...labas.keys()]))
     {
         const p = ici.get(id);
-        if (p && labas.has(id) && await empreinte(fichierCommun(p)) === labas.get(id))
+        // Removed and without a file, nobody else has to hear about it
+        const pareil = p && (labas.has(id) ? empreintes.get(id) === labas.get(id) : p.retire);
+        if (pareil)
         {
             continue;
         }
@@ -126,6 +132,6 @@ export async function synchroniserCommuns(s: SyncGithub, etat: Etat): Promise<Ac
             illisibles.push(id);
         }
     }
-    const communs = fusionCommuns([...ici.values()], []);
-    return { copie: communs.length || etat.communs ? { communs, communsDe: depot } : {}, illisibles };
+    const communs = fusionCommuns([...ici.values()], ailleurs);
+    return { copie: communs.length || etat.communs ? { communs } : {}, illisibles };
 }

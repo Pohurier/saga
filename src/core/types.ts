@@ -120,10 +120,11 @@ export interface Coche { profil: string; faite?: Jour; maj: number }
 
 export interface EtapeCommune { id: string; titre: string; maj: number; coches: Coche[]; retiree?: true }
 
-// A project shared by every profile of the private repository, one file each. maj covers the title and
-// the domain, the closing has its own. A removal is final, for a step as for the project
+// A project every profile sees and edits. maj covers the title and the domain, the closing has its
+// own. A removal is final, for a step as for the project
 export interface ProjetCommun
 {
+    depot: string;        // Where it's shared, kept on the device and out of the file
     id: string;
     titre: string;
     domaine: Projet["domaine"];
@@ -197,7 +198,6 @@ export interface Etat
     plaisirs?: Plaisir[];     // Treats added by the user on top of the catalogue
     profil?: string;          // The person this state belongs to, set once by the sync settings
     communs?: ProjetCommun[]; // Local copy of the shared projects, never pushed with the profile
-    communsDe?: string;       // Repository and branch they were last synced with
     sync?: SyncGithub;
 }
 

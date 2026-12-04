@@ -223,7 +223,8 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     let etat = local;
     if (distantFichier)
     {
-        const distant = etatDepuis(distantFichier.contenu, local.creeLe);
+        // Shared projects only come from thier own files
+        const distant = { ...etatDepuis(distantFichier.contenu, local.creeLe), communs: undefined };
         // When 2 people share the repository a state file of another profile is never merged into this one
         if (distant.profil && distant.profil !== qui)
         {
@@ -278,7 +279,8 @@ export async function synchroniser(local: Etat): Promise<{ etat: Etat; resume: s
     }
     // The token nver leaves the device. Pushed and kept as any device reads it back : a record
     // typed here still has the key order of its form, the next device would rewrite the file for it
-    const relu = etatDepuis(JSON.stringify({ ...etat, sync: undefined } satisfies Etat), local.creeLe);
+    const relu = etatDepuis(JSON.stringify({ ...etat, sync: undefined, communs: undefined } satisfies Etat),
+                            local.creeLe);
     const aPousser = JSON.stringify(relu, null, 1);
     // Skip commit if nothing changed on either side
     if (aPousser !== distantFichier?.contenu)

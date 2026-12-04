@@ -2,11 +2,10 @@
 import type { Coche, Entree, EtapeCommune, Etat, Jour, Projet, ProjetCommun, SyncGithub } from "./types";
 import { XP } from "../config";
 import { canon } from "./canon";
-import { nouvelId } from "./etat";
+import { MAJ_MAX, nouvelId } from "./etat";
 import { enregistrer, finaliser } from "./regles";
 
-// Key of the closing reward, followed by the project id. It's a bonus line because a closing made by
-// someone else is no gesture of this profile
+// Key of the closing reward, before the project id. A bonus, no gesture of this profile
 export const PREFIXE_COMMUN = "commun:";
 
 
@@ -16,9 +15,24 @@ export function profilDe(etat: Etat): string | undefined
 }
 
 
+// GitHub takes a repository name in any case
+export function depotCommuns(s: SyncGithub): string
+{
+    return `${s.depot.toLowerCase()}#${s.branche}`;
+}
+
+// Only the repository in use, the others wait for its return. Ids of personal projects left out
+// (a file made by hand)
+function actifs(etat: Etat): ProjetCommun[]
+{
+    const ici = etat.sync && depotCommuns(etat.sync);
+    const persos = new Set(etat.projets.map((p) => { return p.id; }));
+    return (etat.communs ?? []).filter((p) => { return p.depot === ici && !persos.has(p.id); });
+}
+
 export function communsVisibles(etat: Etat): ProjetCommun[]
 {
-    return (etat.communs ?? []).filter((p) => { return !p.retire; });
+    return actifs(etat).filter((p) => { return !p.retire; });
 }
 
 export function etapesVisibles(p: ProjetCommun): EtapeCommune[] 
@@ -84,7 +98,7 @@ function fusionCommun(x: ProjetCommun, y: ProjetCommun): ProjetCommun
     const tete = recent({ titre: x.titre, domaine: x.domaine, maj: x.maj },
                         { titre: y.titre, domaine: y.domaine, maj: y.maj });
     const cloture = x.cloture && y.cloture ? recent(x.cloture, y.cloture) : x.cloture ?? y.cloture;
-    return { id: x.id, ...tete,
+    return { depot: x.depot, id: x.id, ...tete,
              etapes: union(x.etapes, y.etapes, (e) => { return e.id; }, fusionEtape),
              ...(cloture ? { cloture } : {}),
              ...(x.retire || y.retire ? { retire: true } : {}) };
@@ -93,48 +107,20 @@ function fusionCommun(x: ProjetCommun, y: ProjetCommun): ProjetCommun
 
 export function fusionCommuns(a: ProjetCommun[], b: ProjetCommun[]): ProjetCommun[]
 {
-    return union(a, b, (p) => { return p.id; }, fusionCommun);
+    return union(a, b, (p) => { return `${p.id} ${p.depot}`; }, fusionCommun);
 }
 
 
-export function depotCommuns(s: SyncGithub): string
-{
-    return `${s.depot}#${s.branche}`;
-}
-
-type Copie = Pick<Etat, "communs" | "communsDe">;
-
-
-// 2 sync destinations never mix, the one in use wins
-export function joindreCommuns(x: Etat, y: Etat): Copie
-{
-    if (!x.communs && !y.communs)
-    {
-        return {};
-    }
-    const s = x.sync ?? y.sync;
-    let a: Copie = x;
-    let b: Copie = y;
-    if (x.communsDe && y.communsDe && x.communsDe !== y.communsDe)
-    {
-        const rang = (e: Etat) => { return (s && e.communsDe === depotCommuns(s) ? "0" : "1") + e.communsDe; };
-        a = rang(x) < rang(y) ? x : y;
-        b = a;
-    }
-    const de = a.communsDe ?? b.communsDe;
-    return { communs: fusionCommuns(a.communs ?? [], b.communs ?? []), ...(de ? { communsDe: de } : {}) };
-}
-
-
-// Always later than the value replaced, even when that one came from a phone running ahead
+// Later than the value replaced, even one from a phone running ahead
 function apres(maintenant: number, vu = 0): number
 {
-    return Math.max(maintenant, vu + 1);
+    return Math.min(MAJ_MAX, Math.max(maintenant, vu + 1));
 }
 
 function surCommun(etat: Etat, id: string, f: (p: ProjetCommun) => ProjetCommun): Etat
 {
-    return etat.communs ? { ...etat, communs: etat.communs.map((p) => { return p.id === id ? f(p) : p; }) } : etat;
+    const cible = actifs(etat).find((p) => { return p.id === id; });
+    return cible ? { ...etat, communs: etat.communs!.map((p) => { return p === cible ? f(p) : p; }) } : etat;
 }
 
 
@@ -149,11 +135,12 @@ function surEtape(etat: Etat, projet: string, id: string, f: (e: EtapeCommune) =
 
 export function creerCommun(etat: Etat, titre: string, domaine: Projet["domaine"], maintenant: number): Etat
 {
-    if (!profilDe(etat))
+    if (!profilDe(etat) || !etat.sync?.depot)
     {
         throw new Error("Aucun profil réglé : choisis-en un dans les réglages de synchro pour partager un projet.");
     }
-    const neuf: ProjetCommun = { id: nouvelId(), titre, domaine, maj: maintenant, etapes: [] };
+    const neuf: ProjetCommun = { depot: depotCommuns(etat.sync), id: nouvelId(), titre, domaine, maj: maintenant,
+                                etapes: [] };
     return { ...etat, communs: [...(etat.communs ?? []), neuf] };
 }
 
@@ -190,15 +177,12 @@ export function retirerEtape(etat: Etat, projet: string, etape: string): Etat
 }
 
 
-function poserCoche(etat: Etat, projet: string, etape: string, qui: string, maintenant: number, faite?: Jour): Etat
+function poserCoche(e: EtapeCommune, qui: string, maintenant: number, faite?: Jour): EtapeCommune
 {
-    return surEtape(etat, projet, etape, (e) =>
-    {
-        const avant = e.coches.find((c) => { return c.profil === qui; });
-        const coche: Coche = { profil: qui, ...(faite ? { faite } : {}), maj: apres(maintenant, avant?.maj) };
-        const autres = e.coches.filter((c) => { return c.profil !== qui; });
-        return { ...e, coches: [...autres, coche].sort((x, y) => { return x.profil < y.profil ? -1 : 1; }) };
-    });
+    const avant = e.coches.find((c) => { return c.profil === qui; });
+    const coche: Coche = { profil: qui, ...(faite ? { faite } : {}), maj: apres(maintenant, avant?.maj) };
+    const autres = e.coches.filter((c) => { return c.profil !== qui; });
+    return { ...e, coches: [...autres, coche].sort((x, y) => { return x.profil < y.profil ? -1 : 1; }) };
 }
 
 
@@ -214,17 +198,25 @@ export function cocher(etat: Etat, projet: string, etape: string, jour: Jour, ma
         return { etat, messages: [] };
     }
     const r = enregistrer(etat, { type: "etape", date: jour, projet, etape, domaine: p.domaine }, hasard);
-    const suite = poserCoche(etat, projet, etape, qui, maintenant, jour);
+    const suite = surEtape(etat, projet, etape, (x) => { return poserCoche(x, qui, maintenant, jour); });
     return { etat: { ...suite, entrees: [...suite.entrees, ...r.entrees] },
              messages: [`+${r.entrees[0].xp} XP`, ...r.messages] };
 }
 
 
-// Points taken back by the next settlement
+// Points taken back by the next settlement. Projects not in use too, a deleted line would come back
 export function decocher(etat: Etat, projet: string, etape: string, maintenant: number): Etat
 {
     const qui = profilDe(etat);
-    return qui ? poserCoche(etat, projet, etape, qui, maintenant) : etat;
+    if (!qui || !etat.communs || etat.projets.some((p) => { return p.id === projet; }))
+    {
+        return etat;
+    }
+    const sans = (e: EtapeCommune) => { return e.id === etape ? poserCoche(e, qui, maintenant) : e; };
+    return { ...etat, communs: etat.communs.map((p) =>
+    {
+        return p.id === projet ? { ...p, etapes: p.etapes.map(sans) } : p;
+    }) };
 }
 
 
@@ -253,20 +245,29 @@ function sansLignes(etat: Etat, lignes: Entree[]): Etat
              supprimes: [...etat.supprimes, ...morts] };
 }
 
-// Brings this profile's journal in line with its own ticks and with the closings, whoever made them
-// The profile file and a project file may reach a device in either order
+// This profile's journal, in line with its own ticks and everyone's closings
+// Profile and project files arrive in any order
 export function reglerCommuns(depart: Etat, aujour: Jour): { etat: Etat; messages: string[] }
 {
     const qui = profilDe(depart);
     const messages: string[] = [];
     let etat = depart;
-    for (const p of qui ? communsVisibles(depart) : [])
+    for (const p of qui ? actifs(depart) : [])
     {
         for (const e of p.etapes)
         {
             const coche = e.coches.find((c) => { return c.profil === qui; });
-            const lignes = etat.entrees.filter((x) => { return x.type === "etape" && x.etape === e.id; });
-            if (coche?.faite && !lignes.length)
+            const lignes = etat.entrees.filter((x) =>
+            {
+                return x.type === "etape" && x.projet === p.id && x.etape === e.id;
+            });
+            // Lines of an earlier tick, on another day
+            const perimees = coche?.faite ? lignes.filter((x) => { return x.date !== coche.faite; }) : [];
+            if (perimees.length)
+            {
+                etat = sansLignes(etat, perimees);
+            }
+            if (coche?.faite && perimees.length === lignes.length)
             {
                 const ligne = finaliser(etat, { type: "etape", date: coche.faite, projet: p.id, etape: e.id,
                                                 domaine: p.domaine });
@@ -290,7 +291,7 @@ export function reglerCommuns(depart: Etat, aujour: Jour): { etat: Etat; message
             etat = { ...etat, entrees: [...etat.entrees, prime] };
             messages.push(`Projet commun clos : ${p.titre} (+${prime.xp} XP)`);
         }
-        else if (!due && primes.length)
+        else if (!due && primes.length && !p.retire)
         {
             etat = sansLignes(etat, primes);
             messages.push(`Prime de clôture reprise : ${p.titre}`);

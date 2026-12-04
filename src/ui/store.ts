@@ -275,7 +275,8 @@ export async function synchroniserMaintenant(manuelle = false): Promise<void>
         {
             toast(r.resume);
         }
-        if (change)
+        // What the settlement just wrote, a closing reward above all, isn't in the file sent
+        if (change || reg.etat !== neuf)
         {
             planifierSynchro();
         }

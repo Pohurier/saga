@@ -197,15 +197,20 @@ function reglagesLus(x: unknown): Partial<Reglages>
 }
 
 
-// An edit time of the merge. Beyond the last date a computer can hold, adding 1 would change nothing
+// Latest edit time of a shared project, the year 2100. A later one is a damaged file and loses
+// to any real edit
+export const MAJ_MAX = 4102444800000;
+
 function horodatage(x: unknown): number
 {
-    return Math.min(8.64e15, Math.max(0, Math.round(fini(x))));
+    const t = Math.round(fini(x));
+    return t >= 0 && t <= MAJ_MAX ? t : 0;
 }
 
 
 // Written by several people's devices. Only letters and digits in an id, it names the synced file
-export function communsLus(x: unknown): ProjetCommun[]
+// depot : where the file was read. Without it each project names its own, as stored on the device
+export function communsLus(x: unknown, depot?: string): ProjetCommun[]
 {
     const idSur = (v: unknown): v is string => { return texte(v) && /^[a-z0-9]{1,40}$/.test(v); };
     return tableau(x, (p) =>
@@ -221,7 +226,8 @@ export function communsLus(x: unknown): ProjetCommun[]
                 ...(s.retiree === true ? { retiree: true as const } : {}) } : null;
         });
         const c = objet(p.cloture) ? p.cloture : null;
-        return idSur(p.id) && texte(p.titre) ? { id: p.id, titre: p.titre,
+        const de = depot ?? p.depot;
+        return texte(de) && idSur(p.id) && texte(p.titre) ? { depot: de, id: p.id, titre: p.titre,
             domaine: p.domaine === "esprit" ? "esprit" as const : "forge" as const, maj: horodatage(p.maj), etapes,
             ...(c ? { cloture: { ...(estJour(c.jour) ? { jour: c.jour } : {}), maj: horodatage(c.maj) } } : {}),
             ...(p.retire === true ? { retire: true as const } : {}) } : null;
@@ -343,14 +349,9 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
                 cout: Math.max(0, fini(p.cout)) } : null;
         }),
     };
-    // Never from a profile file or a backup, shared projects have their own files
-    if (stockageLocal && Array.isArray(lu.communs))
+    if (Array.isArray(lu.communs))
     {
         relu.communs = communsLus(lu.communs);
-        if (texte(lu.communsDe))
-        {
-            relu.communsDe = lu.communsDe;
-        }
     }
     // Read sync settings from local storage only, ignoring any token or
     // repository in an imported file that would redirect weigh-ins there

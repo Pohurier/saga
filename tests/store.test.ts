@@ -329,7 +329,10 @@ describe("store", () =>
     it("unticks a shared step whose journal line is deleted", async () =>
     {
         const coche = { profil: "alice", faite: jour, maj: 1 };
-        const e = { ...etatVide(jour), profil: "alice", communs: [{ id: "p", titre: "Potager", domaine: "esprit", maj: 1,
+        const sync = { jeton: "jeton-de-test", depot: "compte/donnees", branche: "main", auto: false,
+                       cheminEtat: "data/saga/alice.json", cheminCsv: "" };
+        const e = { ...etatVide(jour), profil: "alice", sync, communs: [{ depot: "compte/donnees#main", id: "p",
+            titre: "Potager", domaine: "esprit", maj: 1,
             etapes: [{ id: "s", titre: "Semer", maj: 1, coches: [coche, { ...coche, profil: "bob" }] }] }] };
         stockage({ [CLE]: JSON.stringify(e) });
         const s = await magasin();
@@ -340,6 +343,41 @@ describe("store", () =>
         expect(lignes()).toHaveLength(0);
         const coches = s.lireEtat().communs![0].etapes[0].coches;
         expect(coches.map((c) => { return c.faite; })).toEqual([undefined, jour]);
+    });
+
+    it("plans another sync for a reward the sync itself brought, then stops", async () =>
+    {
+        const ferme = { version: 1, id: "p", titre: "Potager", domaine: "esprit", maj: 1, etapes: [{ id: "s",
+            titre: "Semer", maj: 1, coches: [{ profil: "alice", faite: jour, maj: 1 }] }], cloture: { jour, maj: 2 } };
+        const fichiers = new Map([["data/saga/communs/p.json", JSON.stringify(ferme)]]);
+        vi.stubGlobal("fetch", async (adresse: string, init?: RequestInit) =>
+        {
+            const chemin = new URL(adresse).pathname.split("/contents/")[1];
+            const rendre = (x: unknown, status = 200) => { return new Response(JSON.stringify(x), { status }); };
+            if (init?.method === "PUT")
+            {
+                fichiers.set(chemin, atob(JSON.parse(String(init.body)).content));
+                return rendre({});
+            }
+            const f = fichiers.get(chemin);
+            if (chemin === "data/saga/communs")
+            {
+                return rendre([{ type: "file", name: "p.json", sha: "x" }]);
+            }
+            return chemin && f === undefined ? rendre({}, 404)
+                : rendre(chemin ? { type: "file", sha: "x", encoding: "base64", content: btoa(f!) } : { private: true });
+        });
+        vi.stubGlobal("navigator", { onLine: true });
+        const sync = { jeton: "jeton-de-test", depot: "compte/donnees", branche: "main", profil: "alice",
+                       cheminEtat: "data/saga/alice.json", cheminCsv: "" };
+        stockage({ [CLE]: JSON.stringify({ ...etatVide(jour), profil: "alice", sync }) });
+        const s = await magasin();
+        await s.synchroniserMaintenant();
+        expect(s.lireEtat().entrees.map((x) => { return x.xp; })).toContain(60);
+        expect(s.synchroAEnvoyer()).toBe(true);
+        await s.synchroniserMaintenant();
+        expect(fichiers.get("data/saga/alice.json")).toContain("commun:p");
+        expect(s.synchroAEnvoyer()).toBe(false);
     });
 
     it("writes back a line a concurrent write dropped, once the storage event comes", async () =>

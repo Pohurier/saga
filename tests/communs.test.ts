@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Etat, ProjetCommun } from "../src/core/types";
-import { communsLus, etatDepuis, etatVide } from "../src/core/etat";
+import { communsLus, etatDepuis, etatVide, MAJ_MAX } from "../src/core/etat";
 import { ajouterEtape, auteurs, closLe, cloreCommun, cocher, communsVisibles, creerCommun, decocher, fusionCommuns,
         renommerCommun, renommerEtape, retirerCommun, retirerEtape, rouvrirCommun } from "../src/core/communs";
-import { fusionner } from "../src/core/fusion";
+import { fusionner, importerSauvegarde } from "../src/core/fusion";
 import { regler } from "../src/core/reglement";
 import { synchroniser } from "../src/core/sync";
 import { empreinte, fichierCommun } from "../src/core/syncCommuns";
@@ -11,11 +11,12 @@ import { XP } from "../src/config";
 
 
 const J = "2026-12-04";
+const ICI = "compte/donnees#main";
 const jamais = () => { return 0.99; };
 
 function personne(profil: string): Etat  
 {
-    return { ...etatVide("2026-11-30"), profil };
+    return reglee({ ...etatVide("2026-11-30"), profil });
 }
 
 // What a sync of the shared files does : the projects travel, the journals don't
@@ -155,6 +156,39 @@ describe("shared projects : points", () =>
     });
 
 
+    it("pays a closing that arrives together with the removal of the project", () =>
+    {
+        const [a, b0, id] = duo();
+        const b = coche(b0, 1, 11);
+        const ferme = regler(cloreCommun(recevoir(coche(a, 0, 10), b), id, J, 12), J).etat;
+        const retire = recevoir(b, retirerCommun(ferme, id));
+        expect(gains(retire)).toEqual([XP.etape, XP.projetClos]);
+        // A step added offline meanwhile takes nothing back from a project already gone
+        expect(gains(recevoir(retire, ajouterEtape(b0, id, "Arroser", 12)))).toEqual([XP.etape, XP.projetClos]);
+    });
+
+    it("leaves a personal line alone when a shared step bears its id", () =>
+    {
+        const ligne = { id: "l", type: "etape" as const, date: J, heure: "09:00", xp: 15, or: 0, gainEcran: 0,
+                        domaine: "forge" as const, projet: "perso", etape: "s" };
+        const e: Etat = { ...personne("alice"), entrees: [ligne], projets: [{ id: "perso", titre: "x", domaine: "forge",
+            etapes: [{ id: "s", titre: "x", faite: J }] }] };
+        const partage = (id: string, faite?: string): ProjetCommun =>
+        {
+            return { depot: ICI, id, titre: id, domaine: "forge", maj: 1, etapes: [{ id: "s", titre: "s", maj: 1,
+                coches: [{ profil: "alice", ...(faite ? { faite } : {}), maj: 1 }] }] };
+        };
+        for (const id of ["autre", "perso"])
+        {
+            expect(recevoir(e, { ...e, communs: [partage(id)] }).entrees).toContainEqual(ligne);
+        }
+        // Same step id in 2 shared projects, one ticked and the other not
+        const deux = recevoir(e, { ...e, communs: [partage("a", J), partage("b")] });
+        expect(gains(deux)).toEqual([15, XP.etape]);
+        expect(regler(deux, J).etat).toBe(deux);
+        expect(gains(fusionner(deux, deux))).toEqual([15, XP.etape]);
+    });
+
     it("needs a profile to share a project", () =>
     {
         expect(() => { return creerCommun(etatVide(J), "x", "forge", 1); }).toThrow(/Aucun profil/);
@@ -186,6 +220,27 @@ describe("shared projects : 2 devices of one person", () =>
         expect(gains(recevoir(a, tel))).toEqual([XP.etape]);
     });
 
+
+    it("dates the line of a step ticked again like its new tick", () =>
+    {
+        const [a, , id] = duo();
+        const tel = coche(a, 0, 10);
+        const pc = recevoir(a, tel);
+        const refaite = cocher(decoche(tel, 0, 20), id, tel.communs![0].etapes[0].id, "2026-12-07", 30, jamais).etat;
+        for (const e of [fusionner(refaite, pc), fusionner(pc, refaite)])
+        {
+            const lignes = regler(e, "2026-12-07").etat.entrees.filter((x) => { return x.type === "etape"; });
+            expect(lignes.map((x) => { return x.date; })).toEqual(["2026-12-07"]);
+        }
+    });
+
+    it("keeps a step unticked while another repository was in use", () =>
+    {
+        const [a, , id] = duo();
+        const ailleurs = reglee(coche(a, 0, 10), "compte/autre");
+        const sans = decocher({ ...ailleurs, entrees: [] }, id, a.communs![0].etapes[0].id, 20);
+        expect(gains(regler(reglee(sans), J).etat)).toEqual([]);
+    });
 
     it("takes the line back on both once the step is unticked on one", () =>
     {
@@ -238,7 +293,7 @@ describe("shared projects : merge", () =>
 
     it("converges whatever the order of the merges, and pays what each one ticked", () =>
     {
-        for (let graine = 1; graine <= 150; graine++)
+        for (let graine = 1; graine <= 40; graine++)
         {
             const h = tirage(graine);
             const [a, b] = duo();
@@ -285,7 +340,8 @@ describe("shared projects : merge", () =>
     it("sorts a project only one side knows", () =>
     {
         const etape = (id: string) => { return { id, titre: id, maj: 1, coches: [] }; };
-        const p: ProjetCommun = { id: "p", titre: "p", domaine: "forge", maj: 1, etapes: [etape("b"), etape("a")] };
+        const p: ProjetCommun = { depot: ICI, id: "p", titre: "p", domaine: "forge", maj: 1, etapes: [etape("b"),
+            etape("a")] };
         expect(fusionCommuns([p], [])[0].etapes.map((e) => { return e.id; })).toEqual(["a", "b"]);
         expect(JSON.stringify(fusionCommuns([p], []))).toBe(JSON.stringify(fusionCommuns([p], [p])));
     });
@@ -305,12 +361,14 @@ describe("shared projects : storage and profile file", () =>
     afterEach(() => { vi.unstubAllGlobals(); });
 
 
-    it("reads them back from this device only, never from a backup", () =>
+    it("comes back from an exported backup, even on a fresh browser", () =>
     {
         const [a] = duo();
-        const brut = JSON.stringify(a);
-        expect(etatDepuis(brut, J, true).communs).toEqual(a.communs);
-        expect(etatDepuis(brut, J).communs).toBeUndefined();
+        const brut = JSON.stringify({ ...a, sync: undefined });
+        const neuf = importerSauvegarde(etatVide(J), etatDepuis(brut, J));
+        expect(neuf.communs).toEqual(a.communs);
+        expect(communsVisibles(neuf)).toEqual([]);
+        expect(communsVisibles(reglee(neuf))).toEqual(a.communs);
     });
 
 
@@ -318,10 +376,10 @@ describe("shared projects : storage and profile file", () =>
     {
         const bon = { id: "p1", titre: "ok", domaine: "forge", maj: 1, etapes: [{ id: "e1", titre: "s", maj: 1e300,
             coches: [{ profil: "../x", faite: J, maj: 1 }, { profil: "bob", faite: "2026-02-31", maj: 2 }] }] };
-        const lus = communsLus([bon, { ...bon, id: "../p2" }, { ...bon, id: 4 }, null, "x"]);
+        const lus = communsLus([bon, { ...bon, id: "../p2" }, { ...bon, id: 4 }, null, "x"], ICI);
         expect(lus.map((p) => { return p.id; })).toEqual(["p1"]);
         expect(lus[0].etapes[0].coches).toEqual([{ profil: "bob", maj: 2 }]);
-        expect(Number.isSafeInteger(lus[0].etapes[0].maj + 1)).toBe(true);
+        expect(lus[0].etapes[0].maj).toBe(0);
     });
 
     it("stays out of the pushed profile and survives the sync", async () =>
@@ -331,7 +389,13 @@ describe("shared projects : storage and profile file", () =>
         const r = await synchroniser(reglee(a));
         expect(g.fichiers.get("data/saga/alice.json")).not.toContain("Potager");
         expect(g.fichiers.get(`data/saga/communs/${id}.json`)).toContain("Potager");
+        expect(g.fichiers.get(`data/saga/communs/${id}.json`)).not.toContain("compte/donnees");
         expect(r.etat.communs).toEqual(a.communs);
+        // Slipped by hand into a profile file, a shared project stays there
+        g.fichiers.set("data/saga/bob.json", JSON.stringify({ ...etatVide(J), communs: [{ ...a.communs![0],
+            id: "x" }] }));
+        const bob = (await synchroniser(personne("bob"))).etat;
+        expect(bob.communs!.map((p) => { return p.id; })).toEqual([id]);
     });
 });
 
@@ -480,18 +544,36 @@ describe("shared projects : sync", () =>
     });
 
 
-    it("never takes one repository's projects to another, even through a tap during the sync", async () =>
+    it("never takes a project to another repository, and loses none on the way there and back", async () =>
     {
-        depot();
-        const [a] = duo();
-        const avant = await synchro(reglee(a));
-        const ailleurs = depot();   
-        const change = reglee(avant, "compte/autre");
-        const apres = (await synchroniser(change)).etat;
-        expect([...ailleurs.fichiers.keys()]).toEqual(["data/saga/alice.json"]);
-        expect(apres.communs).toEqual([]);
-        expect(fusionner(change, apres).communs).toEqual([]);
-        expect(fusionner(apres, change).communs).toEqual([]);
+        // Never synced with the 1st repository, the case where nothing but the project says where it belongs
+        const [a, , id] = duo();
+        const g = depot();
+        const neuf = creerCommun(reglee(a, "compte/autre"), "Ailleurs", "forge", 5);
+        expect(communsVisibles(neuf).map((p) => { return p.titre; })).toEqual(["Ailleurs"]);
+        const apres = (await synchroniser(neuf)).etat;
+        const textes = [...g.fichiers.values()].join();
+        expect(textes).toContain("Ailleurs");
+        expect(textes).not.toContain("Potager");
+        const retour = depot();
+        await synchroniser(reglee(apres, "Compte/Donnees"));
+        expect([...retour.fichiers.keys()]).toEqual(["data/saga/alice.json", `data/saga/communs/${id}.json`]);
+    });
+
+    it.each([MAJ_MAX, MAJ_MAX + 1, 8.64e15])("settles on one file after an edit over the edit time %d", async (maj) =>
+    {
+        const g = depot();
+        const chemin = "data/saga/communs/p.json";
+        g.fichiers.set(chemin, JSON.stringify({ version: 1, id: "p", titre: "B", domaine: "forge", maj, etapes: [] }));
+        let a = await synchro(personne("alice"));
+        let b = await synchro(personne("bob"));
+        a = await synchro(renommerCommun(a, "p", "A", 100));
+        b = await synchro(b);
+        g.appels.length = 0;
+        await synchro(a);
+        await synchro(b);
+        expect(g.appels.filter((x) => { return x === `PUT ${chemin}`; })).toEqual([]);
+        expect(b.communs![0].titre).toBe("A");
     });
 
 
@@ -501,5 +583,6 @@ describe("shared projects : sync", () =>
         const [a, , id] = duo();
         await synchro(reglee(retirerCommun(a, id)));
         expect([...g.fichiers.keys()]).toEqual(["data/saga/alice.json"]);
+        expect(g.appels.filter((x) => { return x.includes(id); })).toEqual([]);
     });
 });

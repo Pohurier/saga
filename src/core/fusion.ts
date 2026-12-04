@@ -1,7 +1,7 @@
 // Merge of 2 copies of the state, from 2 devices or 2 tabs of the same one
 import type { Entree, Etat, Jour, Pesee, PeseeRetiree, Projet, Quete, Revision, Saga } from "./types";
 import { canon, parCle } from "./canon";
-import { joindreCommuns } from "./communs";
+import { fusionCommuns } from "./communs";
 import { rebaremer, replafonnerOr } from "./regles";
 import { PREFIXE_QUETE } from "./reglement";
 import { mois } from "./dates";
@@ -177,7 +177,7 @@ function evenement(e: Entree): string | null
         case "pesee": return "pesee:" + e.date;
         case "ponctuel": return "ponctuel:" + e.date;
         case "repas": return "repas:" + e.date;
-        case "etape": return "etape:" + e.etape;
+        case "etape": return `etape:${e.projet}:${e.etape}`;
         case "projet_clos": return "clos:" + e.projet;
         default: return null;
     }
@@ -370,7 +370,8 @@ export function fusionner(local: Etat, distant: Etat): Etat
         reglagesMaj: reglagesDistants ? distant.reglagesMaj : local.reglagesMaj,
         profil: local.profil ?? distant.profil,
         plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
-        ...joindreCommuns(local, distant),
+        ...(local.communs || distant.communs
+            ? { communs: fusionCommuns(local.communs ?? [], distant.communs ?? []) } : {}),
         sync: local.sync ?? distant.sync,
     };
     // Reconcile points with merged projects when a step is unticked on one device
