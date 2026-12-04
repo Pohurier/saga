@@ -3,6 +3,7 @@
 import { useAbonnement } from "./abonnement";
 import type { Etat, Jour, Mensuration, Pesee } from "../core/types";
 import { etatDepuis, etatVide, nouvelId, SauvegardeFuture } from "../core/etat";
+import { decocher } from "../core/communs";
 import { fusionner, retirerPesee } from "../core/fusion";
 import { synchroniser } from "../core/sync";
 import { aujourdhui, lundi } from "../core/dates";
@@ -433,6 +434,8 @@ export function supprimer(id: string)
         }
         if (ligne.type === "etape")
         {
+            // On a shared project the tick goes too, or the settlement would write the line again
+            suite = decocher(suite, ligne.projet, ligne.etape, Date.now());
             const clotures = suite.entrees.filter((x) => { return x.type === "projet_clos" &&
                                                           x.projet === ligne.projet; })
                 .map((x) => { return x.id; });

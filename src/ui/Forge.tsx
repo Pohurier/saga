@@ -7,7 +7,8 @@ import { accorde } from "../core/bilan";
 import { nouvelId, reglages } from "../core/etat";
 import { ajouterJours, joursDe, lundi, joli, versJour } from "../core/dates";
 import { XP } from "../config";
-import { BoutonIcone, Carte, Choix, LONGUEUR_TITRE, Pastilles } from "./composants";
+import { BoutonIcone, Carte, Choix, LONGUEUR_TITRE, NouveauProjet, Pastilles, Retouche } from "./composants";
+import { Communs } from "./Communs";
 
 import { ecrireMinuteur, lireMinuteur, verifierMinuteur, type Minuteur } from "./minuteur";
 
@@ -141,28 +142,12 @@ function idsDe(entrees: Entree[], garder: (e: Entree) => boolean): string[]
     return ids;
 }
 
-// Inline text editor opened by the pencil, Enter saves and Escape cancels
-function Retouche({ texte, sauver, annuler }: { texte: string; sauver: (t: string) => void; annuler: () => void })
-{
-    const [v, setV] = useState(texte);
-    return (
-        <form class="ligne-saisie retouche" onSubmit={(e) => { e.preventDefault(); if (v.trim()) sauver(v.trim()); }}>
-            <input value={v} autoFocus required maxLength={LONGUEUR_TITRE} onInput={(e) => setV(e.currentTarget.value)}
-                   onKeyDown={(e) => { if (e.key === "Escape") annuler(); }} />
-            <BoutonIcone nom="valider" label="Enregistrer" type="submit" />
-            <BoutonIcone nom="fermer" label="Annuler" discret onClick={annuler} />
-        </form>
-    );
-}
-
 // XXX : a project can be closed or renamed ("Projet renommé"), never deleted. A typo in a new project stays in
 // the list for good : a delete with its tombstone, or is closing enough ?
 function Projets()
 {
     const etat = useEtat();
     const j = aujour();
-    const [titre, setTitre] = useState("");
-    const [domaine, setDomaine] = useState<Projet["domaine"]>("forge");
     const [nouvelleEtape, setNouvelleEtape] = useState<Record<string, string>>({});
     const [voirClos, setVoirClos] = useState(false);
     const [edition, setEdition] = useState<string | null>(null);   // id of the project or step being renamed
@@ -307,22 +292,11 @@ function Projets()
                     </div>  
                 );
             })}
-            <form class="nouveau-projet" onSubmit={(ev) =>
+            <NouveauProjet libelle="Nouveau projet" depart="forge" creer={(titre, domaine) =>
             {
-                ev.preventDefault();
-                if (titre.trim())
-                {
-                    const neuf = { id: nouvelId(), titre: titre.trim(), domaine, etapes: [], maj: Date.now() };
-                    muter((e) => { return { ...e, projets: [...e.projets, neuf] }; });
-                    setTitre("");
-                }
-            }}>
-                <input placeholder="Nouveau projet" value={titre} required maxLength={LONGUEUR_TITRE}
-                       onInput={(ev) => setTitre(ev.currentTarget.value)} />
-                <Choix valeur={domaine} onChange={setDomaine} options={[{ v: "forge", l: "Pro" },
-                                                                        { v: "esprit", l: "Perso" }]} />
-                <button class="secondaire">Créer</button>
-            </form>
+                const neuf = { id: nouvelId(), titre, domaine, etapes: [], maj: Date.now() };
+                muter((e) => { return { ...e, projets: [...e.projets, neuf] }; });
+            }} />
             {etat.projets.some((p) => { return Boolean(p.clos); }) && (
                 <button type="button" class="lien" onClick={() => setVoirClos(!voirClos)}>{voirClos ? "Masquer" : "Voir"} les projets clos</button>
             )}
@@ -371,6 +345,7 @@ export function Forge()
             <Pomodoro />
             <Ponctualite />
             <Projets />
+            <Communs />
         </div>
     );
 }

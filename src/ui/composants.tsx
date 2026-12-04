@@ -1,6 +1,7 @@
 // Small building blocks shared by every screen
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
+import type { Projet } from "../core/types";
 
 
 interface PropsCarte
@@ -188,6 +189,51 @@ export function BoutonIcone({ nom, label, onClick, discret, type = "button" }: P
                 onClick={onClick}>
             <Icone nom={nom} />
         </button>
+    );
+}
+
+// Inline text editor opened by the pencil, Enter saves and Escape cancels
+export function Retouche({ texte, sauver, annuler }: { texte: string; sauver: (t: string) => void; annuler: () => void })
+{
+    const [v, setV] = useState(texte);
+    return (
+        <form class="ligne-saisie retouche" onSubmit={(e) => { e.preventDefault(); if (v.trim()) sauver(v.trim()); }}>
+            <input value={v} autoFocus required maxLength={LONGUEUR_TITRE} onInput={(e) => setV(e.currentTarget.value)}
+                   onKeyDown={(e) => { if (e.key === "Escape") annuler(); }} />
+            <BoutonIcone nom="valider" label="Enregistrer" type="submit" />
+            <BoutonIcone nom="fermer" label="Annuler" discret onClick={annuler} />
+        </form>
+    );
+}
+
+interface PropsNouveauProjet
+{
+    libelle: string;
+    depart: Projet["domaine"];
+    creer: (titre: string, domaine: Projet["domaine"]) => void;
+}
+
+
+export function NouveauProjet({ libelle, depart, creer }: PropsNouveauProjet)
+{
+    const [titre, setTitre] = useState("");
+    const [domaine, setDomaine] = useState(depart);
+    return (
+        <form class="nouveau-projet" onSubmit={(ev) =>
+        {
+            ev.preventDefault();
+            if (titre.trim())
+            {
+                creer(titre.trim(), domaine);
+                setTitre("");
+            }
+        }}>
+            <input placeholder={libelle} value={titre} required maxLength={LONGUEUR_TITRE}
+                   onInput={(ev) => setTitre(ev.currentTarget.value)} />
+            <Choix valeur={domaine} onChange={setDomaine} options={[{ v: "forge", l: "Pro" },
+                                                                    { v: "esprit", l: "Perso" }]} />
+            <button class="secondaire">Créer</button>
+        </form>
     );
 }
 

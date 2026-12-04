@@ -108,6 +108,7 @@ export function Corps()
                 <p>
                     Cette semaine : <strong>{budgetSemaine.total}</strong> plaisirs ({budgetSemaine.plancher} offerts
                     + {budgetSemaine.gagnes} gagnés, plafond {budgetSemaine.plafond}), {budgetSemaine.utilises} utilisés.
+                    {budgetSemaine.xpProchain > 0 ? ` Encore ${budgetSemaine.xpProchain} XP cette semaine pour en gagner un.` : " Plafond atteint."}
                 </p>
                 <p class="aide">
                     Le plancher est garanti quoi que dise la balance. Les gestes de la semaine en ajoutent un tous les

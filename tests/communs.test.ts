@@ -344,6 +344,7 @@ function reglee(e: Etat, nom = "compte/donnees"): Etat
 
 // A private repository shared by several devices : real git hashes, a write on a stale one refused
 // avant runs right before each write, the moment someone else slips in
+// XXX : only conflicts are driven, a request lost between 2 projects isn't tested
 function depot(avant: (chemin: string) => void = () => {})
 {
     const fichiers = new Map<string, string>();

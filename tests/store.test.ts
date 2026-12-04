@@ -326,6 +326,22 @@ describe("store", () =>
         expect(s.lireEtat().entrees.some((x) => { return x.type === "projet_clos"; })).toBe(false);
     });
 
+    it("unticks a shared step whose journal line is deleted", async () =>
+    {
+        const coche = { profil: "alice", faite: jour, maj: 1 };
+        const e = { ...etatVide(jour), profil: "alice", communs: [{ id: "p", titre: "Potager", domaine: "esprit", maj: 1,
+            etapes: [{ id: "s", titre: "Semer", maj: 1, coches: [coche, { ...coche, profil: "bob" }] }] }] };
+        stockage({ [CLE]: JSON.stringify(e) });
+        const s = await magasin();
+        const lignes = () => { return s.lireEtat().entrees.filter((x) => { return x.type === "etape"; }); };
+        s.muter((x) => { return x; });
+        expect(lignes()).toHaveLength(1);
+        s.supprimer(lignes()[0].id);
+        expect(lignes()).toHaveLength(0);
+        const coches = s.lireEtat().communs![0].etapes[0].coches;
+        expect(coches.map((c) => { return c.faite; })).toEqual([undefined, jour]);
+    });
+
     it("writes back a line a concurrent write dropped, once the storage event comes", async () =>
     {
         const m = stockage({});
