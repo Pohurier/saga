@@ -8,6 +8,7 @@ import { jourNormal, modeDu, nouvelId } from "./etat";
 import { finaliser } from "./regles";
 import { moyenne7, pente, zone } from "./tendance";
 import { bornesSaga, sagaDu } from "./bilan";
+import { reglerCommuns } from "./communs";
 import { defCatalogue } from "./defis";
 import { SUCCES, titreSucces } from "./succes";
 
@@ -186,6 +187,10 @@ export function regler(depart: Etat, aujour: Jour): Reglement
         }
     }
 
+
+    const communs = reglerCommuns(etat, aujour);
+    etat = communs.etat;
+    messages.push(...communs.messages);
 
     // Achievements, unlocked once and never taken back
     const connus = new Set(etat.succes.map((s) => { return s.id; }));

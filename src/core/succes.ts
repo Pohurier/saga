@@ -2,6 +2,7 @@
 // comebacks (B2, C9)
 import type { Etat, Jour, TacheJour } from "./types";
 import { accorde, niveau, series, xpTotal } from "./bilan";
+import { PREFIXE_COMMUN } from "./communs";
 import { minutesTache } from "./regles";
 import { XP, type Accorde } from "../config";
 
@@ -112,7 +113,11 @@ export const SUCCES: DefSucces[] = [
     { id: "pomodoro-100", titre: "Cent coups de marteau", detail: "100 pomodoros",
       test: (e) => { return nType(e, "pomodoro") >= 100; } },
     { id: "projet", titre: "OEuvre achevée", detail: "Clore un projet",
-      test: (e) => { return e.projets.some((p) => { return p.clos; }); } },
+      test: (e) =>
+      {
+          return e.projets.some((p) => { return p.clos; })
+              || n(e, (x) => { return x.type === "bonus" && x.cle.startsWith(PREFIXE_COMMUN); }) > 0;
+      } },
     { id: "retour", titre: "Toujours revenir", detail: "Accomplir une quête de retour",
       test: (e) => { return quetes(e) >= 1; } },
     { id: "retour-5", titre: "Phénix", detail: "Accomplir 5 quêtes de retour",

@@ -1,5 +1,7 @@
 // Merge of 2 copies of the state, from 2 devices or 2 tabs of the same one
 import type { Entree, Etat, Jour, Pesee, PeseeRetiree, Projet, Quete, Revision, Saga } from "./types";
+import { canon, parCle } from "./canon";
+import { joindreCommuns } from "./communs";
 import { rebaremer, replafonnerOr } from "./regles";
 import { PREFIXE_QUETE } from "./reglement";
 import { mois } from "./dates";
@@ -8,40 +10,12 @@ import { mois } from "./dates";
 const AUCUN_MORT: ReadonlySet<string> = new Set(); 
 
 
-// JSON with the keys sorted at every level : a record typed in a form and the same record read
-// back from the file differ only by key order, they must count as one copy
-function cle(x: unknown): string
-{
-    return JSON.stringify(x, (_, v: unknown) =>
-    {
-        if (!v || typeof v !== "object" || Array.isArray(v))
-        {
-            return v;
-        }
-        return Object.fromEntries(Object.entries(v).sort(([a], [b]) => { return a < b ? -1 : a > b ? 1 : 0; }));
-    });
-}
-
-function parCle(x: unknown, y: unknown): number
-{
-    const a = cle(x);
-    const b = cle(y);
-    return a < b ? -1 : a > b ? 1 : 0;
-}
-
-// Union by id, deletions travel as tombstones, keyd records keep the preferred copy
-// Of 2 different copies, the same one whichever device merges : the smaller JSON. Every tie
-// of the merge goes through it and fusionner(a, b) writes the file of fusionner(b, a)
-export function canon<T>(x: T, y: T): T
-{
-    return parCle(x, y) <= 0 ? x : y;
-}
-
 function parId<T extends { id: string }>(x: T, y: T): number
 {
     return x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
 }
 
+// Union by id, deletions travel as tombstones, keyd records keep the preferred copy
 function unionId<T extends { id: string }>(a: T[], b: T[], morts: ReadonlySet<string>,
     prefere: (x: T, y: T) => T = canon): T[]
 {
@@ -396,6 +370,7 @@ export function fusionner(local: Etat, distant: Etat): Etat
         reglagesMaj: reglagesDistants ? distant.reglagesMaj : local.reglagesMaj,
         profil: local.profil ?? distant.profil,
         plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
+        ...joindreCommuns(local, distant),
         sync: local.sync ?? distant.sync,
     };
     // Reconcile points with merged projects when a step is unticked on one device

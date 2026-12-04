@@ -3,12 +3,13 @@ import type { Entree, Etat, Pesee } from "../src/core/types";
 import { estHeure, estJour, etatDepuis, etatVide, modeDu, reglages, reglageValide } from "../src/core/etat";
 import { fusionner, importerSauvegarde, retirerPesee } from "../src/core/fusion";
 import { supprimable } from "../src/core/defis";
-import { enregistrer, rebaremer, type Brouillon } from "../src/core/regles";
+import { enregistrer, finaliser, rebaremer, type Brouillon } from "../src/core/regles";
 import { budget, ecrans, niveau, rang, series, aNePasRater, sagaDu, semaineCible } from "../src/core/bilan";
 import { regler, propositionRevision, repondreRevision } from "../src/core/reglement";
 import { pente, zone, moyenne7 } from "../src/core/tendance";
 import { cheminsDuProfil, completerCsv, destination, importerHistorique, lireCsv, nouvelleDestination, profilValide,
-        synchroniser, urlApi, urlDepot } from "../src/core/sync";
+        synchroniser } from "../src/core/sync";
+import { urlApi, urlDepot } from "../src/core/github";
 import { ajouterJours, dureeEnSemaines, lundi } from "../src/core/dates";
 import { SUCCES, titreSucces } from "../src/core/succes";
 
@@ -210,6 +211,20 @@ describe("treat budget and screens", () =>
             e = noter(e, { type: "tache", date: ajouterJours("2026-11-23", i), quoi: "menage", minutes: 30 });
         }
         expect(budget(e, j).total).toBe(6);
+    });
+
+    it("says how much XP the next treat still needs, nothing once at the ceiling", () =>
+    {
+        const bonus = (cle: string, xp: number) =>
+        {
+            return finaliser(etatVide(j), { type: "bonus", date: j, cle, raison: cle }, xp);
+        };
+        const e = etatVide(j);
+        expect(budget(e, j).xpProchain).toBe(250);
+        expect(budget({ ...e, entrees: [bonus("a", 240)] }, j).xpProchain).toBe(10);
+        // Right on the threshold the treat is earned and the count starts over
+        expect(budget({ ...e, entrees: [bonus("a", 250)] }, j)).toMatchObject({ gagnes: 1, xpProchain: 250 });
+        expect(budget({ ...e, entrees: [bonus("a", 750)] }, j)).toMatchObject({ total: 6, xpProchain: 0 });
     });
 
     it("counts the cappuccino as a treat and the espresso as free", () =>
