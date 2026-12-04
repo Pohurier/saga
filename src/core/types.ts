@@ -114,6 +114,26 @@ export interface Projet
 }
 
 
+// One person's tick on a shared step, written by that profile alone. Unticking drops faite and keeps
+// the rest, an absent tick may just not have arrived yet
+export interface Coche { profil: string; faite?: Jour; maj: number }
+
+export interface EtapeCommune { id: string; titre: string; maj: number; coches: Coche[]; retiree?: true }
+
+// A project shared by every profile of the private repository, one file each. maj covers the title and
+// the domain, the closing has its own. A removal is final, for a step as for the project
+export interface ProjetCommun
+{
+    id: string;
+    titre: string;
+    domaine: Projet["domaine"];
+    maj: number;
+    etapes: EtapeCommune[];
+    cloture?: { jour?: Jour; maj: number };
+    retire?: true;
+}
+
+
 export interface Recompense
 {
     id: string;
@@ -176,6 +196,8 @@ export interface Etat
     reglagesMaj?: number;     // Epoch ms of the last settings change, the newest set wins
     plaisirs?: Plaisir[];     // Treats added by the user on top of the catalogue
     profil?: string;          // The person this state belongs to, set once by the sync settings
+    communs?: ProjetCommun[]; // Local copy of the shared projects, never pushed with the profile
+    communsDe?: string;       // Repository and branch they were last synced with
     sync?: SyncGithub;
 }
 

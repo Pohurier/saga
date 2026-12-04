@@ -1,5 +1,5 @@
 // State lifecycle : creation, reading a backup back, settings, modes of a day
-import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, Reglages } from "./types";
+import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, ProjetCommun, Reglages } from "./types";
 import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, BUDGET_MAX, DIFFICULTES, MODES, POIDS_MAX, POIDS_MIN,
         REGLAGES_VIDABLES,
         RECOMPENSES_DEFAUT,
@@ -197,6 +197,38 @@ function reglagesLus(x: unknown): Partial<Reglages>
 }
 
 
+// An edit time of the merge. Beyond the last date a computer can hold, adding 1 would change nothing
+function horodatage(x: unknown): number
+{
+    return Math.min(8.64e15, Math.max(0, Math.round(fini(x))));
+}
+
+
+// Written by several people's devices. Only letters and digits in an id, it names the synced file
+export function communsLus(x: unknown): ProjetCommun[]
+{
+    const idSur = (v: unknown): v is string => { return texte(v) && /^[a-z0-9]{1,40}$/.test(v); };
+    return tableau(x, (p) =>
+    {
+        const etapes = tableau(p.etapes, (s) =>
+        {
+            const coches = tableau(s.coches, (c) =>
+            {
+                return texte(c.profil) && /^[a-z0-9][a-z0-9-]{0,39}$/.test(c.profil) ? { profil: c.profil,
+                    ...(estJour(c.faite) ? { faite: c.faite } : {}), maj: horodatage(c.maj) } : null;
+            });
+            return idSur(s.id) && texte(s.titre) ? { id: s.id, titre: s.titre, maj: horodatage(s.maj), coches,
+                ...(s.retiree === true ? { retiree: true as const } : {}) } : null;
+        });
+        const c = objet(p.cloture) ? p.cloture : null;
+        return idSur(p.id) && texte(p.titre) ? { id: p.id, titre: p.titre,
+            domaine: p.domaine === "esprit" ? "esprit" as const : "forge" as const, maj: horodatage(p.maj), etapes,
+            ...(c ? { cloture: { ...(estJour(c.jour) ? { jour: c.jour } : {}), maj: horodatage(c.maj) } } : {}),
+            ...(p.retire === true ? { retire: true as const } : {}) } : null;
+    });
+}
+
+
 // FIXME : a record dropped here is never counted back to the user, a damaged backup
 // loses lines without a word. Say how many, once a real case shows up
 
@@ -311,6 +343,15 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
                 cout: Math.max(0, fini(p.cout)) } : null;
         }),
     };
+    // Never from a profile file or a backup, shared projects have their own files
+    if (stockageLocal && Array.isArray(lu.communs))
+    {
+        relu.communs = communsLus(lu.communs);
+        if (texte(lu.communsDe))
+        {
+            relu.communsDe = lu.communsDe;
+        }
+    }
     // Read sync settings from local storage only, ignoring any token or
     // repository in an imported file that would redirect weigh-ins there
     if (stockageLocal && objet(lu.sync) && texte(lu.sync.jeton) && texte(lu.sync.depot))
