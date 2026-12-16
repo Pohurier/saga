@@ -145,7 +145,8 @@ function entreeLue(x: Brut): Entree | null
                       // The richest line earns 20 screen minutes
                       gainEcran: Math.min(60, Math.max(0, fini(x.gainEcran))),
                       domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine,
-                      ...(texte(x.note) ? { note: x.note } : {}) };
+                      ...(texte(x.note) ? { note: x.note } : {}),
+                      ...(x.type === "repas" && optionnel(x.saisie) !== undefined ? { saisie: horodatage(x.saisie) } : {}) };
     for (const k of Object.keys(CHAMPS[x.type as string]))
     {
         e[k] = k === "minutes" || k === "cout" ? Math.max(0, fini(x[k])) : x[k];
@@ -428,6 +429,23 @@ export function debutDeclarable(aujour: Jour): Jour
 export function periodeDeclarable(debut: unknown, fin: unknown, aujour: Jour): boolean
 {
     return estJour(debut) && estJour(fin) && debut <= fin && debut >= debutDeclarable(aujour);
+}
+
+
+// A new disruption, planned when it starts after today. The bounds are checked here and not only by
+// the form, a tap left pending while the start date moves would slip past it
+export function declarerMode(etat: Etat, p: { mode: Mode; debut: Jour; fin: Jour; libelle?: string }, aujour: Jour,
+    maintenant: number): Etat
+{
+    if (p.mode === "normal" || !periodeDeclarable(p.debut, p.fin, aujour))
+    {
+        throw new Error(`Période refusée : un mode commence au plus tôt le ${debutDeclarable(aujour)} et finit après `
+                      + "son début. Corrige les dates.");
+    }
+    const libelle = p.libelle?.trim();
+    const periode: PeriodeMode = { id: nouvelId(), mode: p.mode, debut: p.debut, fin: p.fin, planifie: p.debut > aujour,
+                                   ...(libelle ? { libelle } : {}), maj: maintenant };
+    return { ...etat, modes: [...etat.modes, periode] };
 }
 
 

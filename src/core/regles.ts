@@ -124,6 +124,7 @@ export function finaliser(etat: Etat, b: Brouillon, xpImpose?: number, gainImpos
         or: orPour(etat, b.date, calc.xp),
         gainEcran: calc.gainEcran,
         domaine: domaineDe(etat, b),
+        ...(b.type === "repas" ? { saisie: b.saisie ?? Date.now() } : {}),
     } as Entree;
 }
 

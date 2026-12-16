@@ -2,8 +2,8 @@
 // matters, the profile's target as a dashed reference. Touch or hover shows values
 import { useState } from "preact/hooks";
 import type { Pesee, Repere } from "../core/types";
-import { ajouterJours, ecartJours, joli } from "../core/dates";
-import { moyenne7 } from "../core/tendance";
+import { ecartJours, joli } from "../core/dates";
+import { fenetreCourbe, moyenne7 } from "../core/tendance";
 import { REPERES } from "../config";
 import { fr1 } from "./composants";
 
@@ -22,12 +22,12 @@ export function Graphique({ pesees, jours, cible, reperes = [] }: PropsGraphique
     // Index into one scale's point array - using it on anoter scale would pick the wrong day
     const [pointe, setSurvol] = useState<{ i: number; jours: number } | null>(null);
     const survol = pointe?.jours === jours ? pointe.i : null;
-    if (pesees.length < 2)
+    const fenetre = fenetreCourbe(pesees, jours);
+    if (!fenetre)
     {
         return <p class="aide">Le graphique apparaît après deux pesées.</p>;
     }
-    const fin = pesees[pesees.length - 1].date;
-    const debut = ajouterJours(fin, -(jours - 1));
+    const { debut, fin } = fenetre;
     const vues = pesees.filter((p) => { return p.date >= debut; });
     // Skip days with fewer than 3 weigh-ins in the week when drawing the mean line
     const moyennes: { date: string; m: number }[] = [];

@@ -330,8 +330,9 @@ export function nouvelleDestination(etat: Etat, s: SyncGithub, hote?: string): E
     }
     // A state belongs to one person : switching profile here would pour its records into someone else's
     // Weigh-ins imported alone, with no journal line, belong to the profile just as much
-    const occupe = [etat.entrees, etat.pesees, etat.mensurations, etat.modes, etat.projets, etat.sagas, etat.achats,
-                    etat.plaisirs ?? [], etat.peseesRetirees ?? []].some((l) => { return l.length > 0; });
+    const occupe = Boolean(etat.notes?.texte) || [etat.entrees, etat.pesees, etat.mensurations, etat.modes,
+        etat.projets, etat.sagas, etat.achats, etat.plaisirs ?? [], etat.peseesRetirees ?? [], etat.reperes ?? []]
+        .some((l) => { return l.length > 0; });
     if (etat.profil && s.profil && etat.profil !== s.profil && occupe)
     {
         throw new Error(`Ce navigateur tient déjà le profil ${etat.profil}. Pour un autre profil, utilise un autre `

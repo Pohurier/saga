@@ -102,6 +102,19 @@ export const LIBELLE_ZONE: Record<Zone, string> = {
     inconnue: "Pas assez de pesées pour une tendance",
 };
 
+// Days the weight chart shows : it ends on the last weigh-in, not on today. Its markers take the same
+// window, or one left of it would be listed and never drawn
+export function fenetreCourbe(pesees: Pesee[], jours: number): { debut: Jour; fin: Jour } | null
+{
+    if (pesees.length < 2)
+    {
+        return null;
+    }
+    const fin = pesees[pesees.length - 1].date;
+    return { debut: ajouterJours(fin, -(jours - 1)), fin };
+}
+
+
 // Straight-line projection usd for the target card
 export function projection(depuis: number, pente: number, jours: number): number
 {

@@ -200,7 +200,12 @@ function dedoublonner(entrees: Entree[]): Entree[]
             continue;
         }
         const deja = garde.get(k);
-        const cle = (x: Entree) => { return x.date + x.heure + x.id; };
+        // The moment of typing decides between 2 meal answers, an answer given the next morning included
+        const cle = (x: Entree) =>
+        {
+            const saisie = x.type === "repas" ? x.saisie ?? 0 : 0;
+            return String(saisie).padStart(15, "0") + x.date + x.heure + x.id;
+        };
         if (!deja)
         {
             garde.set(k, e);

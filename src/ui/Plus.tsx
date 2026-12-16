@@ -1,13 +1,14 @@
 // More : disruption modes, sync and backups, settings, eye-care sheet
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Etat, Mode, PeriodeMode, Pesee, Reglages, SyncGithub } from "../core/types";
-import { aujour, lireEtat, muter, remplacer, sauverNotes, synchroniserMaintenant, toast, useEtat } from "./store";
-import { debutDeclarable, etatDepuis, nouvelId, periodeDeclarable, reglages, reglageValide } from "../core/etat";
+import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
+import { Notes } from "./Notes";
+import { debutDeclarable, declarerMode, etatDepuis, periodeDeclarable, reglages, reglageValide } from "../core/etat";
 import { importerSauvegarde } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
 import { cheminsDuProfil, destination, importerHistorique, lireCsv, lireCsvDistant, nouvelleDestination,
          profilValide } from "../core/sync";
-import { BORNES_REGLAGES, MODE_RETRO_JOURS, MODES, NOTES_MAX, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
+import { BORNES_REGLAGES, MODE_RETRO_JOURS, MODES, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
 // owner/name of a GitHub repository, the characters GitHub allow in each
@@ -60,12 +61,19 @@ function Modes()
     avenir.sort((a, b) => { return a.debut.localeCompare(b.debut); });
     const declarer = () =>
     {
-        // A label of spaces alone would show as an empty line, the mode's own name stands instead
-        const p = { id: nouvelId(), mode, debut, fin, planifie: debut > j, libelle: libelle.trim() || undefined,
-                    maj: Date.now() };
-        muter((e) => { return { ...e, modes: [...e.modes, p] }; },
-              [debut > j ? "Perturbation planifiée" : "Mode activé"]);
-        setLibelle("");
+        // The core refuses it as well, this test only leaves the state untouched and says why
+        if (periodeDeclarable(debut, fin, j))
+        {
+            const periode = { mode, debut, fin, libelle };
+            const maintenant = Date.now();
+            muter((e) => { return declarerMode(e, periode, j, maintenant); },
+                  [debut > j ? "Perturbation planifiée" : "Mode activé"]);
+            setLibelle("");
+        }
+        else
+        {
+            toast(`Période refusée : un mode commence au plus tôt le ${joli(plusTot)}. Corrige les dates.`, 8000);
+        }
     };
     const oublier = (id: string, messages: string[] = []) =>
     {
@@ -454,35 +462,6 @@ function Parametres()
         </Carte>
     );
 }
-
-function Notes()
-{
-    const etat = useEtat();
-    const enregistre = etat.notes?.texte ?? "";
-    const [v, setV] = useState(enregistre);
-    const precedent = useRef(enregistre);
-    useEffect(() =>
-    {
-        const avant = precedent.current;
-        precedent.current = enregistre;
-        setV((x) => { return x === avant ? enregistre : x; });
-    }, [enregistre]);
-    return (
-        <Carte titre="Notes" rune="ᚨ">
-            <p class="aide">Pour toi : synchronisées avec le profil, lues par aucun calcul.</p>
-            <textarea rows={5} maxLength={NOTES_MAX} value={v} onInput={(e) => setV(e.currentTarget.value)}
-                      onChange={(e) =>
-                      {
-                          const t = e.currentTarget.value;
-                          if (t !== enregistre)
-                          {
-                              sauverNotes(t);
-                          }
-                      }} />
-        </Carte>
-    );
-}
-
 
 function FicheYeux()
 {

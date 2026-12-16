@@ -1,9 +1,10 @@
 // Body : weight trend and targets, measurements, treat budget
 import { useState } from "preact/hooks";
-import { aujour, muter, retirerRepere, useEtat } from "./store";
-import { moyenne7, pente, projection, zone, LIBELLE_ZONE } from "../core/tendance";
+import { aujour, muter, useEtat } from "./store";
+import { retirerRepere } from "./actionsProfil";
+import { fenetreCourbe, moyenne7, pente, projection, zone, LIBELLE_ZONE } from "../core/tendance";
 import { budget, catalogue } from "../core/bilan";
-import { ajouterJours, dureeEnSemaines, ecartJours, joli } from "../core/dates";
+import { dureeEnSemaines, ecartJours, joli } from "../core/dates";
 import { nouvelId, reglages, reperesEntre } from "../core/etat";
 import { REPERES } from "../config";
 import { BoutonIcone, Carte, Choix, Feuille, fr1, LONGUEUR_TITRE } from "./composants";
@@ -47,7 +48,8 @@ export function Corps()
     const proj = m7 !== null && p28 !== null && p28 < 0 && jours > 0 ? projection(m7, p28, jours) : null;
     const budgetSemaine = budget(etat, ceJour);
     const mens = [...etat.mensurations].reverse().slice(0, 6);
-    const reperes = reperesEntre(etat, ajouterJours(ceJour, -(periode - 1)), ceJour);
+    const fenetre = fenetreCourbe(etat.pesees, periode);
+    const reperes = fenetre ? reperesEntre(etat, fenetre.debut, fenetre.fin) : [];
 
     return (
         <div class="pile">

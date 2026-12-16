@@ -1,7 +1,7 @@
 // Single in-memory store backed by localStorage. Every mutation goes through
 // muter(), which settles time-based bonuses and persists the result
 import { useAbonnement } from "./abonnement";
-import type { Etat, Jour, Mensuration, Pesee, Repere } from "../core/types";
+import type { Etat, Jour, Mensuration, Pesee } from "../core/types";
 import { etatDepuis, etatVide, nouvelId, SauvegardeFuture } from "../core/etat";
 import { decocher } from "../core/communs";
 import { fusionner, retirerPesee } from "../core/fusion";
@@ -487,29 +487,6 @@ export function sauverMensuration(m: Omit<Mensuration, "maj">)
                                         domaine: "corps" }, XP.mensuration);
         return { ...suite, entrees: [...suite.entrees, bonus] };
     }, ["Mensurations notées"]);
-}
-
-
-export function ajouterRepere(r: Omit<Repere, "id" | "maj">)
-{
-    const neuf: Repere = { ...r, id: nouvelId(), maj: Date.now() };
-    muter((e) => { return { ...e, reperes: [...(e.reperes ?? []), neuf] }; }, ["Repère ajouté"]);
-}
-
-
-export function retirerRepere(id: string)
-{
-    muter((e) =>
-    {
-        return { ...e, reperes: (e.reperes ?? []).filter((x) => { return x.id !== id; }),
-                 supprimes: [...e.supprimes, id] };
-    }, ["Repère retiré"]);
-}
-
-
-export function sauverNotes(texte: string)
-{
-    muter((e) => { return { ...e, notes: { texte, maj: Date.now() } }; }, ["Notes enregistrées"]);
 }
 
 

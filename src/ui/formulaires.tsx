@@ -2,7 +2,8 @@
 import { useState } from "preact/hooks";
 import type { Activite, Difficulte, Jour, TacheJour, TypeRepere } from "../core/types";
 import { ACTIVITES, DIFFICULTES, POIDS_MAX, POIDS_MIN, REPERE_MAX_JOURS, REPERES, TACHES, XP } from "../config";
-import { ajouterRepere, noter, sauverMensuration, sauverPesee, useEtat } from "./store";
+import { noter, sauverMensuration, sauverPesee, useEtat } from "./store";
+import { ajouterRepere } from "./actionsProfil";
 import { repereValide } from "../core/etat";
 import { ajouterJours } from "../core/dates";
 import { budget, catalogue } from "../core/bilan";

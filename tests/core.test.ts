@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat } from "../src/core/types";
-import { debutDeclarable, etatDepuis, etatVide, periodeDeclarable, repereValide, reperesEntre } from "../src/core/etat";
+import { debutDeclarable, declarerMode, etatDepuis, etatVide, periodeDeclarable, repereValide,
+        reperesEntre } from "../src/core/etat";
 import { fusionner, retirerPesee } from "../src/core/fusion";
 import { rebaremer } from "../src/core/regles";
 import { budget, niveau, repasEnAttente, semaineCible } from "../src/core/bilan";
-import { pente } from "../src/core/tendance";
+import { fenetreCourbe, pente } from "../src/core/tendance";
 import { NOTES_MAX, XP } from "../src/config";
 import { regler } from "../src/core/reglement";
 import { cheminsDuProfil, completerCsv, destination, lireCsv, nouvelleDestination, profilValide,
@@ -517,6 +518,23 @@ describe("what belongs to a profile and what a proof holds", () =>
         expect(() => { return nouvelleDestination(alice, { ...s, profil: "bob" }); }).toThrow(/déjà le profil alice/);
     });
 
+    it("refuses to switch profile while a curve marker alone is here", () =>
+    {
+        const s = { ...etatSynchro().sync! };
+        const alice = { ...nouvelleDestination(etatVide("2026-11-20"), s),
+                        reperes: [{ id: "r", debut: "2026-11-21", fin: "2026-11-21", type: "autre" as const, maj: 1 }] };
+        expect(() => { return nouvelleDestination(alice, { ...s, profil: "bob" }); }).toThrow(/déjà le profil alice/);
+    });
+
+    it("refuses to switch profile while notes alone are here, an emptied one lets go", () =>
+    {
+        const s = { ...etatSynchro().sync! };
+        const alice = { ...nouvelleDestination(etatVide("2026-11-20"), s), notes: { texte: "à moi", maj: 1 } };
+        expect(() => { return nouvelleDestination(alice, { ...s, profil: "bob" }); }).toThrow(/déjà le profil alice/);
+        const videe = { ...alice, notes: { texte: "", maj: 2 } };
+        expect(nouvelleDestination(videe, { ...s, profil: "bob" }).profil).toBe("bob");
+    });
+
     it("never lets a 3rd device bring back a weigh-in typed again then deleted", () =>
     {
         const j = "2026-11-25";
@@ -696,6 +714,26 @@ describe("meal answered the next day, declared afterwards, markers and notes", (
         expect(ligne.xp).toBe(XP.repas.oui);
     });
 
+    it("keeps the meal answer typed last, even when it was typed the morning after", () =>
+    {
+        const base = etatVide("2026-12-01");
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(2026, 11, 15, 22, 0));
+        const a = noter(base, { type: "repas", date: "2026-12-15", niveau: "oui" });
+        vi.setSystemTime(new Date(2026, 11, 16, 8, 0));
+        const b = noter(base, { type: "repas", date: "2026-12-15", niveau: "non" });
+        vi.useRealTimers();
+        type Repas = Extract<Entree, { type: "repas" }>;
+        for (const m of [fusionner(a, b), fusionner(b, a)])
+        {
+            const repas = deType(m, "repas") as Repas[];
+            expect(repas.map((x) => { return [x.niveau, x.xp]; })).toEqual([["non", 0]]);
+        }
+        // Read back from a file, the moment of typing stays
+        const relu = etatDepuis(JSON.stringify(b), "2026-12-16");
+        expect((deType(relu, "repas") as Repas[])[0].saisie).toBe(new Date(2026, 11, 16, 8, 0).getTime());
+    });
+
     it("lets a mode start up to 3 days back, no further and never backwards", () =>
     {
         expect(debutDeclarable("2026-12-16")).toBe("2026-12-13");
@@ -704,6 +742,38 @@ describe("meal answered the next day, declared afterwards, markers and notes", (
         expect(periodeDeclarable("2026-12-15", "2026-12-14", "2026-12-16")).toBe(false);
         expect(periodeDeclarable("2026-12-20", "2026-12-22", "2026-12-16")).toBe(true);
         expect(periodeDeclarable("2026-02-31", "2026-03-01", "2026-02-28")).toBe(false);
+    });
+
+    it("declares a mode through the core, which refuses one out of its bounds", () =>
+    {
+        const e = etatVide("2026-12-01");
+        const ok = declarerMode(e, { mode: "rush", debut: "2026-12-13", fin: "2026-12-14", libelle: "  " },
+                                "2026-12-16", 7);
+        expect(ok.modes).toHaveLength(1);
+        expect(ok.modes[0]).toMatchObject({ mode: "rush", planifie: false, maj: 7 });
+        expect(ok.modes[0].libelle).toBeUndefined();
+        expect(declarerMode(e, { mode: "voyage", debut: "2026-12-20", fin: "2026-12-22" }, "2026-12-16",
+                            7).modes[0].planifie)
+            .toBe(true);
+        expect(() => { return declarerMode(e, { mode: "rush", debut: "2026-12-12", fin: "2026-12-14" },
+                                           "2026-12-16", 7); })
+            .toThrow(/au plus tôt le 2026-12-13/);
+        expect(() => { return declarerMode(e, { mode: "normal", debut: "2026-12-16", fin: "2026-12-16" },
+                                           "2026-12-16", 7); })
+            .toThrow(/Période refusée/);
+    });
+
+    it("lists the markers of the window the chart draws, which ends on the last weigh-in", () =>
+    {
+        const e: Etat = { ...etatVide("2026-11-01"), pesees: pesees("2026-11-01", 31, 100, -0.1), reperes: [
+            { id: "avant", debut: "2026-11-03", fin: "2026-11-03", type: "autre", maj: 1 },
+            { id: "dedans", debut: "2026-11-15", fin: "2026-11-16", type: "autre", maj: 1 },
+            { id: "apres", debut: "2026-12-10", fin: "2026-12-10", type: "autre", maj: 1 },
+        ] };
+        const f = fenetreCourbe(e.pesees, 28)!;
+        expect(f).toEqual({ debut: "2026-11-04", fin: "2026-12-01" });
+        expect(reperesEntre(e, f.debut, f.fin).map((r) => { return r.id; })).toEqual(["dedans"]);
+        expect(fenetreCourbe(e.pesees.slice(0, 1), 28)).toBeNull();
     });
 
     it("pays no preparation bonus for a mode declared afterwards, and spares its days", () =>

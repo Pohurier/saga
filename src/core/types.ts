@@ -39,7 +39,8 @@ export type Entree = Base & (
     | { type: "pesee" }
     | { type: "sport"; activite: Activite; minutes: number; difficulte: Difficulte }
     | { type: "tache"; quoi: TacheJour; minutes: number }
-    | { type: "repas"; niveau: NiveauRepas }
+    // saisie : epoch ms it was typed, a late answer carries an earlier day than its own moment
+    | { type: "repas"; niveau: NiveauRepas; saisie?: number }
     | { type: "plaisir"; plaisir: string; cout: number }
     | { type: "joker" }
     | { type: "pomodoro" }
