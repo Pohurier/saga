@@ -1,9 +1,10 @@
 // Weight chart : daily weigh-ins as faint dots, the 7 day mean as the line that
 // matters, the profile's target as a dashed reference. Touch or hover shows values
 import { useState } from "preact/hooks";
-import type { Pesee } from "../core/types";
+import type { Pesee, Repere } from "../core/types";
 import { ajouterJours, ecartJours, joli } from "../core/dates";
 import { moyenne7 } from "../core/tendance";
+import { REPERES } from "../config";
 import { fr1 } from "./composants";
 
 const L = 360;
@@ -14,7 +15,9 @@ const HAUT = 10;
 const BAS = 22;
 
 
-export function Graphique({ pesees, jours, cible }: { pesees: Pesee[]; jours: number; cible?: number })
+interface PropsGraphique { pesees: Pesee[]; jours: number; cible?: number; reperes?: Repere[] }
+
+export function Graphique({ pesees, jours, cible, reperes = [] }: PropsGraphique)
 {
     // Index into one scale's point array - using it on anoter scale would pick the wrong day
     const [pointe, setSurvol] = useState<{ i: number; jours: number } | null>(null);
@@ -55,7 +58,13 @@ export function Graphique({ pesees, jours, cible }: { pesees: Pesee[]; jours: nu
     let ligne = "";
     moyennes.forEach((p, i) => { ligne += `${i ? "L" : "M"}${x(p.date).toFixed(1)},${y(p.m).toFixed(1)}`; });
     const actif = survol !== null ? vues[survol] : null;
-    const moyActif = actif ? moyennes.find((m) => { return m.date === actif.date; })?.m : undefined;   
+    const moyActif = actif ? moyennes.find((m) => { return m.date === actif.date; })?.m : undefined;
+    const visibles = reperes.filter((r) => { return r.fin >= debut && r.debut <= fin; });
+    const repereActif = actif ? visibles.find((r) => { return r.debut <= actif.date && actif.date <=
+                                                      r.fin; }) : undefined;
+    // A one day marker still gets a visible width, half a day each side
+    const demi = (L - G - D) / Math.max(1, jours - 1) / 2;
+    const bord = (d: string, cote: number) => { return Math.min(L - D, Math.max(G, x(d) + cote * demi)); };
 
     const toucher = (e: PointerEvent) =>
     {
@@ -71,6 +80,10 @@ export function Graphique({ pesees, jours, cible }: { pesees: Pesee[]; jours: nu
         <figure class="graphique">
             <svg viewBox={`0 0 ${L} ${H}`} role="img" aria-label={`Poids sur ${jours} jours`}
                  onPointerMove={toucher} onPointerDown={toucher} onPointerLeave={() => setSurvol(null)}>
+                {visibles.map((r) => { return (
+                    <rect x={bord(r.debut, -1)} width={bord(r.fin, 1) - bord(r.debut, -1)} y={HAUT}
+                          height={H - HAUT - BAS} class="repere" />
+                ); })}
                 {graduations.map((v) => { return (
                     <g>
                         <line x1={G} x2={L - D} y1={y(v)} y2={y(v)} class="grille" />
@@ -99,8 +112,12 @@ export function Graphique({ pesees, jours, cible }: { pesees: Pesee[]; jours: nu
                     ? <span>
                         <strong>{joli(actif.date, true)}</strong> - pesée {fr1(actif.poids)} kg
                         {moyActif ? ` - moyenne 7 j ${fr1(moyActif)} kg` : ""}
+                        {repereActif ? ` - ${repereActif.libelle ?? REPERES[repereActif.type]}` : ""}
                     </span>
-                    : <span><i class="cle-point" /> pesées <i class="cle-ligne" /> moyenne 7 jours</span>}
+                    : <span>
+                        <i class="cle-point" /> pesées <i class="cle-ligne" /> moyenne 7 jours
+                        {visibles.length > 0 && <><i class="cle-repere" /> repères</>}
+                    </span>}
             </figcaption>
         </figure>
     );

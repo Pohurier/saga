@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entree, Etat } from "../src/core/types";
-import { etatDepuis, etatVide } from "../src/core/etat";
+import { debutDeclarable, etatDepuis, etatVide, periodeDeclarable, repereValide, reperesEntre } from "../src/core/etat";
 import { fusionner, retirerPesee } from "../src/core/fusion";
 import { rebaremer } from "../src/core/regles";
-import { niveau } from "../src/core/bilan";
+import { budget, niveau, repasEnAttente, semaineCible } from "../src/core/bilan";
+import { pente } from "../src/core/tendance";
+import { NOTES_MAX, XP } from "../src/config";
 import { regler } from "../src/core/reglement";
 import { cheminsDuProfil, completerCsv, destination, lireCsv, nouvelleDestination, profilValide,
         synchroniser } from "../src/core/sync";
@@ -667,5 +669,130 @@ describe("merge that converges", () =>
         const apres = g.ecritures.length;
         b = (await synchroniser(b)).etat;
         expect(g.ecritures.slice(apres)).toEqual([]);
+    });
+});
+
+
+describe("meal answered the next day, declared afterwards, markers and notes", () =>
+{
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("asks for yesterday's meal until it's answered, never before the state existed", () =>
+    {
+        let e = etatVide("2026-12-10");
+        expect(repasEnAttente(e, "2026-12-10")).toBeNull();
+        expect(repasEnAttente(e, "2026-12-11")).toBe("2026-12-10");
+        e = noter(e, { type: "repas", date: "2026-12-10", niveau: "plutot" });
+        expect(repasEnAttente(e, "2026-12-11")).toBeNull();
+        // Today unanswered doesn't count, its question is still open
+        expect(repasEnAttente(e, "2026-12-12")).toBe("2026-12-11");
+    });
+
+    it("scores a late meal answer like one made on time, on its own day", () =>
+    {
+        const e = noter(etatVide("2026-12-01"), { type: "repas", date: "2026-12-10", niveau: "oui" });
+        const ligne = deType(e, "repas")[0];
+        expect(ligne.date).toBe("2026-12-10");
+        expect(ligne.xp).toBe(XP.repas.oui);
+    });
+
+    it("lets a mode start up to 3 days back, no further and never backwards", () =>
+    {
+        expect(debutDeclarable("2026-12-16")).toBe("2026-12-13");
+        expect(periodeDeclarable("2026-12-13", "2026-12-15", "2026-12-16")).toBe(true);
+        expect(periodeDeclarable("2026-12-12", "2026-12-15", "2026-12-16")).toBe(false);
+        expect(periodeDeclarable("2026-12-15", "2026-12-14", "2026-12-16")).toBe(false);
+        expect(periodeDeclarable("2026-12-20", "2026-12-22", "2026-12-16")).toBe(true);
+        expect(periodeDeclarable("2026-02-31", "2026-03-01", "2026-02-28")).toBe(false);
+    });
+
+    it("pays no preparation bonus for a mode declared afterwards, and spares its days", () =>
+    {
+        let e = etatVide("2026-11-30");
+        for (const j of ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"])
+        {
+            e = noter(e, { type: "pesee", date: j });
+        }
+        const sans = semaineCible(e, "2026-11-30", { id: "pesee", jours: 5 }, "2026-12-09");
+        expect(sans.etat).toBe("manquee");
+        e = { ...e, modes: [{ id: "m1", mode: "rush", debut: "2026-12-04", fin: "2026-12-06", planifie: false,
+                             maj: 1 }] };
+        expect(bonus(regler(e, "2026-12-07").etat, "prepa:")).toEqual([]);
+        // 4 normal days left : 3 weigh-ins expected, 4 done
+        expect(semaineCible(e, "2026-11-30", { id: "pesee", jours: 5 }, "2026-12-09").etat).toBe("reussie");
+    });
+
+    it("keeps a marker of a few days and drops a damaged or endless one", () =>
+    {
+        expect(repereValide("2026-12-02", "2026-12-02")).toBe(true);
+        expect(repereValide("2026-12-01", "2026-12-14")).toBe(true);
+        expect(repereValide("2026-12-01", "2026-12-15")).toBe(false);
+        expect(repereValide("2026-12-05", "2026-12-04")).toBe(false);
+        const brut = JSON.stringify({ ...etatVide("2026-12-01"), reperes: [
+            { id: "a", debut: "2026-12-02", fin: "2026-12-03", type: "hydrique", libelle: "Salé", maj: 4 },
+            { id: "b", debut: "2026-12-02", fin: "2026-12-03", type: "toString", maj: 4 },
+            { id: "c", debut: "2026-01-01", fin: "2026-12-03", type: "autre", maj: 4 },
+            { id: "d", debut: "2026-12-02", fin: "2026-12-02", type: "posture", note: "clé en trop", maj: 4 },
+        ] });
+        const lu = etatDepuis(brut, "2026-12-16");
+        expect(lu.reperes!.map((r) => { return r.id; })).toEqual(["a", "d"]);
+        expect(lu.reperes![1]).toEqual({ id: "d", debut: "2026-12-02", fin: "2026-12-02", type: "posture", maj: 4 });
+    });
+
+    it("never lets a marker move a point, the trend or the budget", () =>
+    {
+        let e: Etat = { ...etatVide("2026-11-01"), pesees: pesees("2026-11-01", 40, 100, -0.1) };
+        e = noter(e, { type: "sport", date: "2026-12-03", activite: "salle", minutes: 60, difficulte: "intense" });
+        const avec: Etat = { ...e, reperes: [{ id: "r", debut: "2026-12-02", fin: "2026-12-04", type: "inflammatoire",
+                                               maj: 1 }] };
+        const sansR = regler(e, "2026-12-16").etat;
+        const avecR = regler(avec, "2026-12-16").etat;
+        // Bonus ids are drawn at random, everything else must match
+        const sansId = (x: Etat) => { return x.entrees.map(({ id: _, ...reste }) => { return reste; }); };
+        expect(sansId(avecR)).toEqual(sansId(sansR));
+        expect(sansId(avecR).length).toBeGreaterThan(1);
+        expect(pente(avec.pesees, "2026-12-10", 14)).toBe(pente(e.pesees, "2026-12-10", 14));
+        expect(budget(avecR, "2026-12-03")).toEqual(budget(sansR, "2026-12-03"));
+        expect(reperesEntre(avec, "2026-12-04", "2026-12-20").map((r) => { return r.id; })).toEqual(["r"]);
+        expect(reperesEntre(avec, "2026-12-05", "2026-12-20")).toEqual([]);
+    });
+
+    it("merges markers and notes the same way whichever device merges", () =>
+    {
+        const base = etatVide("2026-12-01");
+        const a: Etat = { ...base, reperes: [
+            { id: "r1", debut: "2026-12-02", fin: "2026-12-02", type: "hydrique", maj: 5 },
+            { id: "r2", debut: "2026-12-05", fin: "2026-12-06", type: "autre", maj: 5 },
+        ], notes: { texte: "ancienne", maj: 3 } };
+        const b: Etat = { ...base, reperes: [
+            { id: "r1", debut: "2026-12-02", fin: "2026-12-03", type: "hydrique", maj: 9 },
+        ], notes: { texte: "récente", maj: 7 }, supprimes: ["r2"] };
+        const ab = fusionner(a, b);
+        expect(JSON.stringify(ab)).toBe(JSON.stringify(fusionner(b, a)));
+        expect(ab.reperes).toEqual([{ id: "r1", debut: "2026-12-02", fin: "2026-12-03", type: "hydrique", maj: 9 }]);
+        expect(ab.notes).toEqual({ texte: "récente", maj: 7 });
+        expect(fusionner(base, a).notes).toEqual(a.notes);
+    });
+
+    it("cuts notes too long and drops ones that aren't text", () =>
+    {
+        const long = etatDepuis(JSON.stringify({ ...etatVide("2026-12-01"),
+                                                  notes: { texte: "x".repeat(NOTES_MAX + 50), maj: 2 } }), "2026-12-16");
+        expect(long.notes!.texte).toHaveLength(NOTES_MAX);
+        const faux = etatDepuis(JSON.stringify({ ...etatVide("2026-12-01"), notes: { texte: 12, maj: 2 } }),
+                                "2026-12-16");
+        expect(faux.notes).toBeUndefined();
+    });
+
+    it("sends markers and notes with the profile's state file", async () =>
+    {
+        const g = fauxGithub(true, {});
+        const e: Etat = { ...etatSynchro(),
+            reperes: [{ id: "r1", debut: "2026-12-02", fin: "2026-12-02", type: "hydrique", maj: 5 }],
+            notes: { texte: "à garder", maj: 6 } };
+        await synchroniser(e);
+        const envoye = JSON.parse(g.ecritures.find((x) => { return x.chemin === "data/saga_etat.json"; })!.texte);
+        expect(envoye.reperes).toEqual(e.reperes);
+        expect(envoye.notes).toEqual(e.notes);
     });
 });

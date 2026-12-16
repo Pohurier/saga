@@ -1,13 +1,14 @@
 // Body : weight trend and targets, measurements, treat budget
 import { useState } from "preact/hooks";
-import { aujour, muter, useEtat } from "./store";
+import { aujour, muter, retirerRepere, useEtat } from "./store";
 import { moyenne7, pente, projection, zone, LIBELLE_ZONE } from "../core/tendance";
 import { budget, catalogue } from "../core/bilan";
-import { dureeEnSemaines, ecartJours, joli } from "../core/dates";
-import { nouvelId, reglages } from "../core/etat";
+import { ajouterJours, dureeEnSemaines, ecartJours, joli } from "../core/dates";
+import { nouvelId, reglages, reperesEntre } from "../core/etat";
+import { REPERES } from "../config";
 import { BoutonIcone, Carte, Choix, Feuille, fr1, LONGUEUR_TITRE } from "./composants";
 import { Graphique } from "./Graphique";
-import { FormMensurations, FormPesee, FormPlaisir } from "./formulaires";
+import { FormMensurations, FormPesee, FormPlaisir, FormRepere } from "./formulaires";
 
 
 const COUTS = [1, 2, 3].map((n) => { return { v: n, l: `${n} pl.` }; });
@@ -28,7 +29,7 @@ export function Corps()
     const ceJour = aujour();
     const parametres = reglages(etat);
     const [periode, setPeriode] = useState(28);
-    const [ouvert, setOuvert] = useState<null | "pesee" | "mens" | "plaisir">(null);
+    const [ouvert, setOuvert] = useState<null | "pesee" | "mens" | "plaisir" | "repere">(null);
     const [nouveau, setNouveau] = useState("");
     const [cout, setCout] = useState(1);
     const fermer = () => { setOuvert(null); };
@@ -46,13 +47,14 @@ export function Corps()
     const proj = m7 !== null && p28 !== null && p28 < 0 && jours > 0 ? projection(m7, p28, jours) : null;
     const budgetSemaine = budget(etat, ceJour);
     const mens = [...etat.mensurations].reverse().slice(0, 6);
+    const reperes = reperesEntre(etat, ajouterJours(ceJour, -(periode - 1)), ceJour);
 
     return (
         <div class="pile">
             <Carte titre="Poids" rune="ᚢ" action={<BoutonIcone nom="plus" label="Noter la pesée" onClick={() => setOuvert("pesee")} />}>
                 <Choix valeur={periode} onChange={setPeriode}
                        options={[{ v: 28, l: "4 sem." }, { v: 90, l: "3 mois" }, { v: 365, l: "1 an" }]} />
-                <Graphique pesees={etat.pesees} jours={periode} cible={cible ?? undefined} />
+                <Graphique pesees={etat.pesees} jours={periode} cible={cible ?? undefined} reperes={reperes} />
                 <div class="chiffres">
                     <div><span class="grand-chiffre">{m7 !== null ? fr1(m7) : "-"}</span><span>moyenne 7 j (kg)</span></div>
                     <div>
@@ -62,6 +64,18 @@ export function Corps()
                 </div>
                 <p class={`zone zone-${z}`}>{LIBELLE_ZONE[z]}</p>
                 <p class="aide">Une pesée isolée ne dit rien (+/-0,45 kg de bruit). Seules la moyenne et la pente comptent.</p>
+                {reperes.length > 0 && (
+                    <ul class="journal">
+                        {reperes.map((r) => { return (
+                            <li>
+                                <span class="quoi">{r.libelle ?? REPERES[r.type]}</span>
+                                <span class="aide">{r.debut === r.fin ? joli(r.debut) : `${joli(r.debut)} au ${joli(r.fin)}`}</span>
+                                <button type="button" class="discret" aria-label="Retirer le repère" onClick={() => retirerRepere(r.id)}>✕</button>
+                            </li>
+                        ); })}
+                    </ul>
+                )}
+                <button type="button" class="lien" onClick={() => setOuvert("repere")}>Ajouter un repère</button>
             </Carte>
 
             <Carte titre="Objectif" rune="ᛏ">
@@ -157,6 +171,9 @@ export function Corps()
             </Feuille>
             <Feuille titre="Plaisir" ouverte={ouvert === "plaisir"} fermer={fermer}>
                 <FormPlaisir date={ceJour} fini={fermer} />
+            </Feuille>
+            <Feuille titre="Repère" ouverte={ouvert === "repere"} fermer={fermer}>
+                <FormRepere date={ceJour} fini={fermer} />
             </Feuille>
         </div>
     );

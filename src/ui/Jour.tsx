@@ -1,9 +1,9 @@
 // Today : the screen opened every morning. Mode banner, quests, quick actions
 // treat and screen budgets, and the day's log
 import { useState } from "preact/hooks";
-import type { Ecran, Entree, Etat, TacheJour } from "../core/types";
+import type { Ecran, Entree, Etat, Jour as JourIso, NiveauRepas, TacheJour } from "../core/types";
 import { ACTIVITES, MODES, TACHES } from "../config";
-import { aNePasRater, budget, catalogue, ecrans } from "../core/bilan";
+import { aNePasRater, budget, catalogue, ecrans, repasEnAttente } from "../core/bilan";
 import { modeDu, periodeDu, reglages } from "../core/etat";
 import { duJour, minutesTache } from "../core/regles";
 import { CONSOMMATION } from "../core/reglement";
@@ -45,6 +45,29 @@ function libelleEntree(e: Entree, etat: Etat): string
     }
 }
 
+// One meal answer a day : a new one replaces the previous
+function ReponseRepas({ etat, date, fini }: { etat: Etat; date: JourIso; fini?: () => void })
+{
+    const deja = duJour(etat, date, "repas")[0];
+    const choix: [NiveauRepas, string][] = [["oui", "Oui"], ["plutot", "Plutôt"], ["non", "Non"]];
+    return (
+        <div class="grille-choix">
+            {choix.map(([v, l]) => { return (
+                <button type="button" onClick={() =>
+                {
+                    if (deja)
+                    {
+                        supprimer(deja.id);
+                    }
+                    noter({ type: "repas", date, niveau: v });
+                    fini?.();
+                }}>{l}</button>
+            ); })}
+        </div>
+    );
+}
+
+
 export function Jour()
 {
     const etat = useEtat();
@@ -74,6 +97,7 @@ export function Jour()
         }
     }
     const rater = aNePasRater(etat, ceJour);
+    const veille = repasEnAttente(etat, ceJour);
     const budgetSemaine = budget(etat, ceJour);
     // Show screen time overrun on the card without carrying debt to the next day
     const ec = ecrans(etat, ceJour);
@@ -136,6 +160,13 @@ export function Jour()
                 <div class="bandeau">
                     Jamais deux fois de suite : {rater.join(", ").toLowerCase()}. Reprendre aujourd'hui rapporte un bonus.
                 </div>
+            )}
+
+            {veille && (
+                <Carte titre="Repas d'hier" rune="ᚢ">
+                    <p class="aide">{joli(veille, true)} : la journée était-elle dans ton cadre ?</p>
+                    <ReponseRepas etat={etat} date={veille} />
+                </Carte>
             )}
 
 
@@ -274,21 +305,11 @@ export function Jour()
                 </Feuille>
             ); })}
             <Feuille titre="Repas du jour" ouverte={ouvert === "repas"} fermer={fermer}>
-                <p class="aide">Une seule question : la journée était-elle dans ton cadre ? "Non" ne coûte rien.</p>
-                <div class="grille-choix">
-                    {([["oui", "Oui"], ["plutot", "Plutôt"], ["non", "Non"]] as const).map(([v, l]) => { return (
-                        <button type="button" onClick={() =>
-                        {
-                            // Keep one meal answer a day because a new one replces the previous
-                            if (repas)
-                            {
-                                supprimer(repas.id);
-                            }
-                            noter({ type: "repas", date: ceJour, niveau: v });
-                            fermer();
-                        }}>{l}</button>
-                    ); })}
-                </div>
+                <p class="aide">
+                    Une seule question : la journée était-elle dans ton cadre ? "Non" ne coûte rien. Oubliée ce
+                    soir, elle reviendra demain matin.
+                </p>
+                <ReponseRepas etat={etat} date={ceJour} fini={fermer} />
             </Feuille>
         </div>
     );

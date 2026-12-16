@@ -1,11 +1,13 @@
 // Entry forms shown in bottom sheets. Each one is meant to take 2 taps
 import { useState } from "preact/hooks";
-import type { Activite, Difficulte, Jour, TacheJour } from "../core/types";
-import { ACTIVITES, DIFFICULTES, POIDS_MAX, POIDS_MIN, TACHES, XP } from "../config";
-import { noter, sauverMensuration, sauverPesee, useEtat } from "./store";
+import type { Activite, Difficulte, Jour, TacheJour, TypeRepere } from "../core/types";
+import { ACTIVITES, DIFFICULTES, POIDS_MAX, POIDS_MIN, REPERE_MAX_JOURS, REPERES, TACHES, XP } from "../config";
+import { ajouterRepere, noter, sauverMensuration, sauverPesee, useEtat } from "./store";
+import { repereValide } from "../core/etat";
+import { ajouterJours } from "../core/dates";
 import { budget, catalogue } from "../core/bilan";
 import { bareme, minutesTache } from "../core/regles";
-import { Champ, Choix, MOTIF_NOMBRE, nombre } from "./composants";
+import { Champ, Choix, LONGUEUR_TITRE, MOTIF_NOMBRE, nombre } from "./composants";
 
 
 export function FormPesee({ date, fini }: { date: Jour; fini: () => void })
@@ -248,6 +250,37 @@ export function FormPlaisir({ date, fini }: { date: Jour; fini: () => void })
                     onClick={() => { noter({ type: "joker", date }); fini(); }}>
                 {b.jokerUtilise ? "Joker du mois déjà utilisé" : "Utiliser le joker du mois"}
             </button>
+        </div>
+    );
+}
+
+
+// A marker set by hand, to remember why the curve jumped
+export function FormRepere({ date, fini }: { date: Jour; fini: () => void })
+{
+    const [debut, setDebut] = useState(ajouterJours(date, -1));
+    const [fin, setFin] = useState(date);
+    const [type, setType] = useState<TypeRepere>("hydrique");
+    const [libelle, setLibelle] = useState("");
+    const ok = repereValide(debut, fin);
+    const types = (Object.keys(REPERES) as TypeRepere[]).map((t) => { return { v: t, l: REPERES[t] }; });
+    return (
+        <div>
+            <p class="aide">Explique un saut de la courbe. Aucun effet sur la tendance ni sur les points.</p>
+            <Choix valeur={type} onChange={setType} options={types} />
+            <div class="grille-2">
+                <Champ label="Du"><input type="date" value={debut} onInput={(e) => setDebut(e.currentTarget.value)} /></Champ>
+                <Champ label="Au"><input type="date" value={fin} min={debut} onInput={(e) => setFin(e.currentTarget.value)} /></Champ>
+            </div>
+            <Champ label="Libellé (optionnel)">
+                <input value={libelle} maxLength={LONGUEUR_TITRE} onInput={(e) => setLibelle(e.currentTarget.value)} />
+            </Champ>
+            {!ok && <p class="aide">Une période de {REPERE_MAX_JOURS} jours au plus, la fin après le début.</p>}
+            <button type="button" class="principal" disabled={!ok} onClick={() =>
+            {
+                ajouterRepere({ debut, fin, type, ...(libelle.trim() ? { libelle: libelle.trim() } : {}) });
+                fini();
+            }}>Ajouter</button>
         </div>
     );
 }

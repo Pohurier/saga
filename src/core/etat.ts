@@ -1,10 +1,10 @@
 // State lifecycle : creation, reading a backup back, settings, modes of a day
-import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, ProjetCommun, Reglages } from "./types";
-import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, BUDGET_MAX, DIFFICULTES, MODES, POIDS_MAX, POIDS_MIN,
-        REGLAGES_VIDABLES,
-        RECOMPENSES_DEFAUT,
-        REGLAGES_DEFAUT, TACHES } from "../config";
-import { versDate, versJour } from "./dates";
+import type { Domaine, Entree, Etat, Jour, Mode, PeriodeMode, ProjetCommun, Reglages, Repere,
+             TypeRepere } from "./types";
+import { ACTIVITES, BORNES_REGLAGES, BUDGET_DEFAUT, BUDGET_MAX, DIFFICULTES, MODE_RETRO_JOURS, MODES, NOTES_MAX,
+        POIDS_MAX, POIDS_MIN, REGLAGES_VIDABLES, RECOMPENSES_DEFAUT, REGLAGES_DEFAUT, REPERE_MAX_JOURS, REPERES,
+        TACHES } from "../config";
+import { ajouterJours, ecartJours, versDate, versJour } from "./dates";
 
 export function etatVide(creeLe: Jour): Etat
 {
@@ -348,6 +348,14 @@ export function etatDepuis(json: string, aujour: Jour, stockageLocal = false): E
             return texte(p.id) && texte(p.libelle) ? { id: p.id, libelle: p.libelle,
                 cout: Math.max(0, fini(p.cout)) } : null;
         }),
+        reperes: tableau(lu.reperes, (r) =>
+        {
+            const ok = texte(r.id) && texte(r.type) && Object.hasOwn(REPERES, r.type) && repereValide(r.debut, r.fin);
+            return ok ? { id: r.id as string, debut: r.debut as Jour, fin: r.fin as Jour, type: r.type as TypeRepere,
+                          ...(texte(r.libelle) ? { libelle: r.libelle } : {}), maj: fini(r.maj) } : null;
+        }),
+        ...(objet(lu.notes) && texte(lu.notes.texte)
+            ? { notes: { texte: lu.notes.texte.slice(0, NOTES_MAX), maj: fini(lu.notes.maj) } } : {}),
     };
     if (Array.isArray(lu.communs))
     {
@@ -408,4 +416,30 @@ export function modeDu(etat: Etat, j: Jour): Mode
 export function jourNormal(etat: Etat, j: Jour): boolean
 {
     return modeDu(etat, j) === "normal";
+}
+
+
+// Earliest start a mode declared today may take
+export function debutDeclarable(aujour: Jour): Jour
+{
+    return ajouterJours(aujour, -MODE_RETRO_JOURS);
+}
+
+export function periodeDeclarable(debut: unknown, fin: unknown, aujour: Jour): boolean
+{
+    return estJour(debut) && estJour(fin) && debut <= fin && debut >= debutDeclarable(aujour);
+}
+
+
+export function repereValide(debut: unknown, fin: unknown): boolean
+{
+    return estJour(debut) && estJour(fin) && debut <= fin && ecartJours(debut, fin) < REPERE_MAX_JOURS;
+}
+
+
+// Markers touching the window, for the chart. A marker never feeds a computation
+export function reperesEntre(etat: Etat, debut: Jour, fin: Jour): Repere[]
+{
+    const r = (etat.reperes ?? []).filter((x) => { return x.fin >= debut && x.debut <= fin; });
+    return r.sort((a, b) => { return a.debut.localeCompare(b.debut) || a.id.localeCompare(b.id); });
 }

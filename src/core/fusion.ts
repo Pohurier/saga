@@ -370,6 +370,9 @@ export function fusionner(local: Etat, distant: Etat): Etat
         reglagesMaj: reglagesDistants ? distant.reglagesMaj : local.reglagesMaj,
         profil: local.profil ?? distant.profil,
         plaisirs: unionId(local.plaisirs ?? [], distant.plaisirs ?? [], morts),
+        reperes: unionId(local.reperes ?? [], distant.reperes ?? [], morts, plusNeuf),
+        ...(local.notes && distant.notes ? { notes: plusNeuf(local.notes, distant.notes) }
+            : local.notes || distant.notes ? { notes: (local.notes ?? distant.notes)! } : {}),
         ...(local.communs || distant.communs
             ? { communs: fusionCommuns(local.communs ?? [], distant.communs ?? []) } : {}),
         sync: local.sync ?? distant.sync,

@@ -176,6 +176,23 @@ export interface SyncGithub
 
 export interface Plaisir { id: string; libelle: string; cout: number }
 
+// Same kinds as the Snotra events journal. A marker only explains the curve, no point nor
+// trend reads it
+export type TypeRepere = "hydrique" | "inflammatoire" | "posture" | "autre";
+
+export interface Repere
+{
+    id: string;
+    debut: Jour;
+    fin: Jour;
+    type: TypeRepere;
+    libelle?: string;
+    maj: number;
+}
+
+// Free text kept with the profile, read by no rule
+export interface NotesProfil { texte: string; maj: number }
+
 export interface Etat
 {
     version: 1;
@@ -196,6 +213,8 @@ export interface Etat
     reglages: Partial<Reglages>;
     reglagesMaj?: number;     // Epoch ms of the last settings change, the newest set wins
     plaisirs?: Plaisir[];     // Treats added by the user on top of the catalogue
+    reperes?: Repere[];
+    notes?: NotesProfil;
     profil?: string;          // The person this state belongs to, set once by the sync settings
     communs?: ProjetCommun[]; // Local copy of the shared projects, never pushed with the profile
     sync?: SyncGithub;

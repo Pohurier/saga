@@ -1,13 +1,13 @@
 // More : disruption modes, sync and backups, settings, eye-care sheet
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Etat, Mode, PeriodeMode, Pesee, Reglages, SyncGithub } from "../core/types";
-import { aujour, lireEtat, muter, remplacer, synchroniserMaintenant, toast, useEtat } from "./store";
-import { estJour, etatDepuis, nouvelId, reglages, reglageValide } from "../core/etat";
+import { aujour, lireEtat, muter, remplacer, sauverNotes, synchroniserMaintenant, toast, useEtat } from "./store";
+import { debutDeclarable, etatDepuis, nouvelId, periodeDeclarable, reglages, reglageValide } from "../core/etat";
 import { importerSauvegarde } from "../core/fusion";
 import { ajouterJours, joli } from "../core/dates";
 import { cheminsDuProfil, destination, importerHistorique, lireCsv, lireCsvDistant, nouvelleDestination,
          profilValide } from "../core/sync";
-import { BORNES_REGLAGES, MODES, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
+import { BORNES_REGLAGES, MODE_RETRO_JOURS, MODES, NOTES_MAX, REGLAGES_DEFAUT, REGLAGES_VIDABLES } from "../config";
 import { Carte, Champ, Choix, LONGUEUR_TITRE, nombre } from "./composants";
 
 // owner/name of a GitHub repository, the characters GitHub allow in each
@@ -54,7 +54,9 @@ function Modes()
     const [debut, setDebut] = useState(j);
     const [fin, setFin] = useState(ajouterJours(j, 2));
     const [libelle, setLibelle] = useState("");
-    const avenir = etat.modes.filter((m) => { return m.fin >= j; });
+    const plusTot = debutDeclarable(j);
+    // Those ended within the window stay listed : one declared afterwards by mistake can still go
+    const avenir = etat.modes.filter((m) => { return m.fin >= plusTot; });
     avenir.sort((a, b) => { return a.debut.localeCompare(b.debut); });
     const declarer = () =>
     {
@@ -91,8 +93,9 @@ function Modes()
     return (
         <Carte titre="Modes perturbation" rune="ᚱ">
             <p class="aide">
-                Déclare un voyage, une fête, un rush ou une maladie : les séries se mettent en pause et chaque habitude  
-                passe à sa version minimale. Préparé à l'avance, c'est même récompensé.
+                Déclare un voyage, une fête, un rush ou une maladie : les séries se mettent en pause et chaque habitude
+                passe à sa version minimale. Préparé à l'avance, c'est même récompensé. Oublié, il se déclare
+                encore jusqu'à {MODE_RETRO_JOURS} jours après.
             </p>
             <div class="grille-choix">
                 {declarables.map((m) => { return (
@@ -101,15 +104,14 @@ function Modes()
             </div>
             <ul class="liste">{MODES[mode].minimum.map((x) => { return <li>{x}</li>; })}</ul>
             <div class="grille-2">
-                <Champ label="Du"><input type="date" value={debut} onInput={(e) => setDebut(e.currentTarget.value)} /></Champ>
+                <Champ label="Du"><input type="date" value={debut} min={plusTot} onInput={(e) => setDebut(e.currentTarget.value)} /></Champ>
                 <Champ label="Au"><input type="date" value={fin} min={debut} onInput={(e) => setFin(e.currentTarget.value)} /></Champ>
             </div>
             <Champ label="Libellé (optionnel)">
                 <input value={libelle} placeholder="Noël chez la belle-famille" maxLength={LONGUEUR_TITRE}
                        onInput={(e) => setLibelle(e.currentTarget.value)} />
             </Champ>
-            <button type="button" class="principal" disabled={!estJour(debut) || !estJour(fin) ||
-                                                              fin < debut} onClick={declarer}>
+            <button type="button" class="principal" disabled={!periodeDeclarable(debut, fin, j)} onClick={declarer}>
                 {debut > j ? "Planifier" : "Activer"}
             </button>
             {avenir.length > 0 && (
@@ -118,7 +120,7 @@ function Modes()
                         <li>
                             <span class="quoi">{MODES[m.mode].icone} {m.libelle ?? MODES[m.mode].libelle}</span>
                             <span class="aide">{joli(m.debut)} au {joli(m.fin)}</span> 
-                            {m.debut <= j
+                            {m.debut <= j && m.fin >= j
                                 ? <button type="button" class="petit" onClick={() => terminer(m)}>Terminer</button>
                                 : <button type="button" class="discret" aria-label="Supprimer" onClick={() => oublier(m.id)}>✕</button>}
                         </li>
@@ -453,6 +455,35 @@ function Parametres()
     );
 }
 
+function Notes()
+{
+    const etat = useEtat();
+    const enregistre = etat.notes?.texte ?? "";
+    const [v, setV] = useState(enregistre);
+    const precedent = useRef(enregistre);
+    useEffect(() =>
+    {
+        const avant = precedent.current;
+        precedent.current = enregistre;
+        setV((x) => { return x === avant ? enregistre : x; });
+    }, [enregistre]);
+    return (
+        <Carte titre="Notes" rune="ᚨ">
+            <p class="aide">Pour toi : synchronisées avec le profil, lues par aucun calcul.</p>
+            <textarea rows={5} maxLength={NOTES_MAX} value={v} onInput={(e) => setV(e.currentTarget.value)}
+                      onChange={(e) =>
+                      {
+                          const t = e.currentTarget.value;
+                          if (t !== enregistre)
+                          {
+                              sauverNotes(t);
+                          }
+                      }} />
+        </Carte>
+    );
+}
+
+
 function FicheYeux()
 {
     return (
@@ -482,6 +513,7 @@ export function Plus()
             <Synchro />
             <Sauvegarde />  
             <Parametres />
+            <Notes />
             <FicheYeux />
         </div>
     );

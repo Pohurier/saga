@@ -1,6 +1,6 @@
 // Every number of the game lives here. The specification of the Snotra repository explains
 // the choices (section codes such as B10 refer to it). Change values here first
-import type { Activite, Difficulte, Mode, Reglages, TacheJour, Recompense, Plaisir } from "./core/types";
+import type { Activite, Difficulte, Mode, Reglages, TacheJour, Recompense, Plaisir, TypeRepere } from "./core/types";
 
 
 export const REGLAGES_DEFAUT: Reglages = {
@@ -153,6 +153,7 @@ export const MODES: Record<Mode, DefMode> = {
             "Pesée du matin",
             "10 min de marche (le trajet compte)",
             "5 min d'admin au maximum, le reste attend",
+            "Repas imposé : une assiette avec des légumes, sans se resservir",
         ],
     },
     malade: {
@@ -173,6 +174,22 @@ export const MODES: Record<Mode, DefMode> = {
     },
 };
 
+
+// A mode declared afterwards may start this many days back. Further, it would only excuse old misses
+// and the streaks would be rewritten after the fact
+export const MODE_RETRO_JOURS = 3;
+
+export const REPERES: Record<TypeRepere, string> = {
+    hydrique: "Rétention d'eau",
+    inflammatoire: "Inflammation",
+    posture: "Trajet long",
+    autre: "Autre",
+};
+
+// A marker spans a few days at most, a longer one would hide the whole curve
+export const REPERE_MAX_JOURS = 14;
+
+export const NOTES_MAX = 2000;
 
 // Weekly targets of the streaks, counted on normal days only
 export const CIBLES_SEMAINE: { id: string; libelle: string; jours: number }[] = [

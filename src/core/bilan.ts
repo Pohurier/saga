@@ -249,6 +249,8 @@ export interface SemaineCible { debut: Jour; faits: number; attendus: number; et
 
 // Scale target by the share of normal days because a disruption week is
 // neutral and doesn't break the streak
+// FIXME : a habit kept on a mode day doesn't fill the target, a week just at its threshold can turn
+// from won to missed once a mode is declared over it. Never seen on real journals yet
 export function semaineCible(etat: Etat, debut: Jour, cible: { id: string; jours: number }, aujour: Jour): SemaineCible
 {
     const jours = joursDe(debut, ajouterJours(debut, 6));
@@ -347,6 +349,19 @@ export function aNePasRater(etat: Etat, j: Jour): string[]
         }
     }
     return rater;
+}
+
+// The meal question is answered in the evening, often forgoten : the next day may still answer for
+// the day before. Null once answered or before the state existed
+export function repasEnAttente(etat: Etat, aujour: Jour): Jour | null
+{
+    const hier = ajouterJours(aujour, -1);
+    if (hier < etat.creeLe)
+    {
+        return null;
+    }
+    const repondu = etat.entrees.some((e) => { return e.type === "repas" && e.date === hier; });
+    return repondu ? null : hier;
 }
 
 // Sagas
