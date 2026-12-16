@@ -17,6 +17,7 @@ export const REGLAGES_DEFAUT: Reglages = {
     debutSagas: null,
     accord: "f",
     heureArrivee: null,
+    finLectureLibre: null,
 };
 
 // Accepted range of each setting - a zero XP rate divides by zero, and a negative
@@ -34,10 +35,14 @@ export const BORNES_REGLAGES: Record<keyof Reglages, [number, number] | "date" |
     debutSagas: "date",
     accord: "accord",
     heureArrivee: "heure",
+    finLectureLibre: "heure",
 };
 
 export const REGLAGES_VIDABLES: ReadonlySet<keyof Reglages> = new Set(["poidsCible", "poidsCibleLong", "dateCible",
-                                                                         "debutSagas", "heureArrivee"]);
+                                                                         "debutSagas", "heureArrivee", "finLectureLibre"]);
+
+// Outside time that stands for the sport of the day in the daily goal
+export const DEHORS_OBJECTIF_MIN = 30;
 
 // A pesée weight read back from a file outside this range is a typo or a damaged line
 export const POIDS_MIN = 20;

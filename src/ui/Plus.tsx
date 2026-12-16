@@ -350,6 +350,7 @@ const CHAMPS: { k: keyof Reglages; l: string; type?: "date" | "time" }[] = [
     { k: "plafondOrMois", l: "Plafond cagnotte / mois (centimes)" },
     { k: "debutSagas", l: "Début des sagas", type: "date" },
     { k: "heureArrivee", l: "Heure d'arrivée visée", type: "time" },
+    { k: "finLectureLibre", l: "Fin de la lecture libre (vide : minuit)", type: "time" },
 ];
 
 function options(valeurs: number[]): { v: number; l: string }[]
