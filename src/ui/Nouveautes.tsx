@@ -21,17 +21,23 @@ function lireVue(): Jour | null
 }
 
 
+// Read again from the state at each draw : a device opening on an empty state learns its real
+// creation day from the 1st sync
 export function Nouveautes({ etat }: { etat: Etat })
 {
-    const [versions, setVersions] = useState(() => { return nouveautesAMontrer(etat, lireVue()); });
+    const [vue, setVue] = useState(lireVue);
+    const versions = nouveautesAMontrer(etat, vue);
     const fermer = () =>
     {
+        // Never written backwards : an older tab closing late must not bring a newer release back
+        const deja = lireVue();
+        const lue = deja !== null && deja > NOUVEAUTES[0].id ? deja : NOUVEAUTES[0].id;
         try
         {
-            localStorage.setItem(CLE_VUES, NOUVEAUTES[0].id);
+            localStorage.setItem(CLE_VUES, lue);
         }
-        catch { /* storage refused : the sheet comes back at the next opening */ }
-        setVersions([]);
+        catch { /* storage refused : the whole app says it already, the sheet comes back next time */ }
+        setVue(lue);
     };
     return (
         <Feuille titre="Quoi de neuf" ouverte={versions.length > 0} fermer={fermer}>
