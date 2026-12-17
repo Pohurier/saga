@@ -146,7 +146,7 @@ function entreeLue(x: Brut): Entree | null
                       gainEcran: Math.min(60, Math.max(0, fini(x.gainEcran))),
                       domaine: DOMAINES.has(x.domaine as string) ? x.domaine : "corps" as Domaine,
                       ...(texte(x.note) ? { note: x.note } : {}),
-                      ...(x.type === "repas" && optionnel(x.saisie) !== undefined ? { saisie: horodatage(x.saisie) } : {}) };
+                      ...(optionnel(x.saisie) !== undefined ? { saisie: horodatage(x.saisie) } : {}) };
     for (const k of Object.keys(CHAMPS[x.type as string]))
     {
         e[k] = k === "minutes" || k === "cout" ? Math.max(0, fini(x[k])) : x[k];

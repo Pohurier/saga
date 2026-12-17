@@ -89,10 +89,18 @@ function ReponseRepas({ etat, date, fini }: { etat: Etat; date: JourIso; fini?: 
 }
 
 
+// Mounted again at each new day : the opening choice runs again, and a Hier view left open overnight
+// never slides onto another day. The app redraws at midnight
 export function Jour()
 {
-    const etat = useEtat();
     const auj = aujour();
+    return <JourOuvert key={auj} auj={auj} />;
+}
+
+
+function JourOuvert({ auj }: { auj: JourIso })
+{
+    const etat = useEtat();
     const [vue, setVue] = useState<Vue>(() => { return vueInitiale(etat, auj); });
     const estAuj = vue === "aujourdhui";
     const ceJour = estAuj ? auj : ajouterJours(auj, -1);

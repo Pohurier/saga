@@ -1,7 +1,8 @@
 // Screens card of a day : the budget, the daily goal and the free reading it unlocks
+import { useEffect, useState } from "preact/hooks";
 import type { Ecran, Etat, Jour } from "../core/types";
 import { ecrans } from "../core/bilan";
-import { finLecture, lectureLibre, objectifDuJour } from "../core/objectif";
+import { delaiFinLecture, finLecture, lectureLibre, objectifDuJour } from "../core/objectif";
 import { heureActuelle } from "../core/dates";
 import { noter } from "./store";
 import { Barre, Carte, Pastilles } from "./composants";
@@ -9,6 +10,18 @@ import { Barre, Carte, Pastilles } from "./composants";
 
 export function CarteEcrans({ etat, date, aujourdhui }: { etat: Etat; date: Jour; aujourdhui: boolean })
 {
+    const [, setReveil] = useState(0);
+    // Nothing else redraws the card when the end hour comes, and the Webnovel buttons must come back
+    useEffect(() =>
+    {
+        const delai = aujourdhui ? delaiFinLecture(etat, date, new Date()) : null;
+        if (delai === null)
+        {
+            return undefined;
+        }
+        const t = setTimeout(() => { setReveil((n) => { return n + 1; }); }, delai);
+        return () => { clearTimeout(t); };
+    }, [etat, date, aujourdhui]);
     const ec = ecrans(etat, date);
     const objectif = objectifDuJour(etat, date);
     const faites = objectif.cases.filter((c) => { return c.fait; });
@@ -34,9 +47,9 @@ export function CarteEcrans({ etat, date, aujourdhui }: { etat: Etat; date: Jour
                 <div>
                     <Pastilles n={faites.length} total={objectif.cases.length} label="Objectif du jour" />
                     <p class="aide">
-                        {objectif.atteint
-                            ? `Objectif du jour atteint à ${ec.libreDepuis?.replace(":", "h")} : webnovel libre jusqu'à ${fin}.`
-                            : `Objectif du jour, webnovel libre jusqu'à ${fin} une fois atteint. Il manque : ${manque.join(", ")}.`}
+                        {objectif.atteint && ec.libreDepuis
+                            ? `Objectif du jour atteint à ${ec.libreDepuis.replace(":", "h")} : webnovel libre jusqu'à ${fin}.`
+                            : objectif.atteint ? "Objectif du jour atteint." : `Objectif du jour, webnovel libre jusqu'à ${fin} une fois atteint. Il manque : ${manque.join(", ")}.`}
                     </p>
                 </div>
             )}

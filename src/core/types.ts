@@ -32,15 +32,17 @@ interface Base
     or: number;
     gainEcran: number;
     domaine: Domaine;
-    note?: string; 
+    note?: string;
+    // Epoch ms it was typed, on the lines the daily goal reads : one typed the next day carries an
+    // earlier date than its own moment
+    saisie?: number;
 }
 
 export type Entree = Base & (
     | { type: "pesee" }
     | { type: "sport"; activite: Activite; minutes: number; difficulte: Difficulte }
     | { type: "tache"; quoi: TacheJour; minutes: number }
-    // saisie : epoch ms it was typed, a late answer carries an earlier day than its own moment
-    | { type: "repas"; niveau: NiveauRepas; saisie?: number }
+    | { type: "repas"; niveau: NiveauRepas }
     | { type: "plaisir"; plaisir: string; cout: number }
     | { type: "joker" }
     | { type: "pomodoro" }

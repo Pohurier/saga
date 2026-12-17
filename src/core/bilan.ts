@@ -5,7 +5,7 @@ import { CIBLES_SEMAINE, PLAISIRS, RANGS, SAGA_SEMAINES, XP, type Accorde } from
 import { ajouterJours, ecartJours, joursDe, lundi, mois } from "./dates";
 import { jourNormal, reglages } from "./etat";
 import { minutesTache } from "./regles";
-import { deblocageLecture, finLecture } from "./objectif";
+import { deblocageLecture, finLecture, lueLibrement } from "./objectif";
 
 // XP and levels
 
@@ -196,7 +196,7 @@ export interface Ecrans
 export function ecrans(etat: Etat, j: Jour): Ecrans
 {
     const r = reglages(etat);
-    const libreDepuis = deblocageLecture(etat, j);
+    const debut = deblocageLecture(etat, j);
     const fin = finLecture(etat);
     let brut = 0;
     let utilise = 0;
@@ -208,16 +208,14 @@ export function ecrans(etat: Etat, j: Jour): Ecrans
         }
         brut += e.gainEcran;
         // Reading done once the goal is met costs nothing, what came before it still counts
-        const libre = e.type === "ecran" && e.quoi === "webnovel" && libreDepuis !== null && e.heure >= libreDepuis
-            && (fin === null || e.heure < fin);
-        if (e.type === "ecran" && !libre)
+        if (e.type === "ecran" && !lueLibrement(e, debut, fin))
         {
             utilise += e.minutes;
         }
     }
     const gagne = Math.min(r.ecranPlafondGain, brut);
     return { base: r.ecranBase, gagne, utilise, restant: r.ecranBase + gagne - utilise,
-             plafond: r.ecranBase + r.ecranPlafondGain, libreDepuis };
+             plafond: r.ecranBase + r.ecranPlafondGain, libreDepuis: debut?.heure ?? null };
 }
 
 // Weekly streaks

@@ -124,9 +124,13 @@ export function finaliser(etat: Etat, b: Brouillon, xpImpose?: number, gainImpos
         or: orPour(etat, b.date, calc.xp),
         gainEcran: calc.gainEcran,
         domaine: domaineDe(etat, b),
-        ...(b.type === "repas" ? { saisie: b.saisie ?? Date.now() } : {}),
+        ...(DATEES.has(b.type) ? { saisie: b.saisie ?? Date.now() } : {}),
     } as Entree;
 }
+
+// Lines that keep the moment they were typed : the meal for merges, the rest for the daily goal
+// The settlement's bonuses don't, it writes them again at every opening
+const DATEES: ReadonlySet<string> = new Set(["pesee", "repas", "sport", "dehors", "tache", "ecran"]);
 
 
 // Daily habits watched by the "never miss twice" rule
