@@ -10,6 +10,7 @@ import { Corps } from "./Corps";
 import { Forge } from "./Forge";
 import { SagaVue } from "./Saga";
 import { Plus } from "./Plus";
+import { Nouveautes } from "./Nouveautes";
 import { verifierMinuteur } from "./minuteur";
 
 const ONGLETS = [
@@ -85,6 +86,8 @@ export function App()
                 {onglet === "saga" && <SagaVue />}
                 {onglet === "plus" && <Plus />}
             </main>
+
+            <Nouveautes etat={etat} />
 
             <div class="toasts" aria-live="polite">
                 {toasts.map((t) => { return <div class="toast" key={t.id}>{t.texte}</div>; })}
